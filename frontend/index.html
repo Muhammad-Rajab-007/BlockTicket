@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BlockTicket | Decentralized Fair Concert Ticketing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.9.0/ethers.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg-mesh"></div>
+  <div class="bg-grid-overlay"></div>
+  <div class="glow-sphere glow-1"></div>
+  <div class="glow-sphere glow-2"></div>
+  <div class="glow-sphere glow-3"></div>
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ========================================================= -->
+  <!-- 1. LOGIN GATEWAY (With Fan vs Organizer Role Selector)   -->
+  <!-- ========================================================= -->
+  <section id="loginScreen" class="login-gateway-section">
+    <div class="login-gateway-card">
+      <div class="login-brand-header">
+        <div class="gateway-logo-icon">
+          <i class="fa-solid fa-ticket-simple"></i>
+        </div>
+        <h1>Welcome to <span class="gradient-text">BlockTicket</span></h1>
+        <p>Please select your portal role to sign in.</p>
+      </div>
+
+      <!-- ROLE SELECTOR TABS -->
+      <div class="role-selector-container">
+        <button type="button" class="role-tab-btn active" id="roleBtnUser" onclick="selectLoginRole('user')">
+          <i class="fa-solid fa-user"></i>
+          <div>
+            <strong>Fan / Attendee</strong>
+            <span>Browse & Buy Passes</span>
+          </div>
+        </button>
+        <button type="button" class="role-tab-btn" id="roleBtnOrganizer" onclick="selectLoginRole('organizer')">
+          <i class="fa-solid fa-shield-halved"></i>
+          <div>
+            <strong>Organizer & Gate</strong>
+            <span>Events, Escrow & Scan</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- DYNAMIC ROLE BADGE -->
+      <div class="active-role-pill" id="activeRolePill">
+        <i class="fa-solid fa-user-check"></i>
+        <span id="rolePillText">Signing in to: <strong>Fan / Attendee Portal</strong></span>
+      </div>
+
+      <!-- Social Logins -->
+      <div class="gateway-social-actions">
+        <button class="btn btn-social btn-google" onclick="handleSocialLogin('Google')">
+          <i class="fa-brands fa-google"></i> Continue with Google
+        </button>
+        <button class="btn btn-social btn-apple" onclick="handleSocialLogin('Apple')">
+          <i class="fa-brands fa-apple"></i> Continue with Apple
+        </button>
+      </div>
+
+      <div class="auth-divider">
+        <span>OR WITH EMAIL & PASSWORD</span>
+      </div>
+
+      <!-- Email / Password Form -->
+      <form onsubmit="handleEmailAuth(event)" class="gateway-form">
+        <div class="form-group">
+          <label for="gatewayEmail">Email Address</label>
+          <input type="email" id="gatewayEmail" required placeholder="name@domain.com">
+        </div>
+        <div class="form-group">
+          <label for="gatewayPassword">Password</label>
+          <input type="password" id="gatewayPassword" required placeholder="••••••••">
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="gatewaySubmitBtn">
+          <i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In to Fan Portal
+        </button>
+      </form>
+
+      <div class="auth-divider">
+        <span>OR WITH WEB3 WALLET</span>
+      </div>
+
+      <!-- Web3 Option -->
+      <button class="btn btn-outline btn-block btn-web3" onclick="handleMetaMaskAuth()">
+        <i class="fa-solid fa-wallet"></i> Connect MetaMask Wallet
+      </button>
+
+      <p class="gateway-footer-note" id="gatewayFooterNote">
+        <i class="fa-solid fa-lock"></i> Fan Portal: Non-custodial ticket ownership with anti-scalp protection.
+      </p>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- 2. FAN PORTAL (Occurs when user logs in as 'user')        -->
+  <!-- ========================================================= -->
+  <div id="fanPortalWrapper" class="main-app-wrapper hidden">
+    <header class="navbar">
+      <div class="nav-container">
+        <div class="brand-logo" onclick="switchFanTab('explore')">
+          <div class="logo-icon"><i class="fa-solid fa-ticket-simple"></i></div>
+          <div class="logo-text">
+            <span class="logo-title">BlockTicket</span>
+            <span class="logo-tag">Fan Portal</span>
+          </div>
+        </div>
+
+        <nav class="nav-tabs">
+          <button class="nav-btn active" data-tab="explore" onclick="switchFanTab('explore')">
+            <i class="fa-solid fa-compass"></i> Discover Concerts
+          </button>
+          <button class="nav-btn" data-tab="tickets" onclick="switchFanTab('tickets')">
+            <i class="fa-solid fa-wallet"></i> My Tickets <span id="myTicketBadge" class="count-badge hidden">0</span>
+          </button>
+          <button class="nav-btn" data-tab="marketplace" onclick="switchFanTab('marketplace')">
+            <i class="fa-solid fa-arrows-rotate"></i> Resale Market <span id="resaleBadge" class="count-badge hidden">0</span>
+          </button>
+        </nav>
+
+        <div class="nav-actions">
+          <div class="user-profile-badge">
+            <div class="user-avatar" id="fanAvatar">U</div>
+            <div class="user-info-text">
+              <span class="user-display-name" id="fanDisplayName">Fan User</span>
+              <span class="user-wallet-address" id="fanWalletAddr">0x000...000</span>
+            </div>
+            <button class="logout-mini-btn" onclick="handleLogout()" title="Sign Out">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="simulation-alert-bar web3-active">
+      <i class="fa-solid fa-circle-check"></i>
+      <span id="fanNoticeText">Logged in to Fan Portal</span>
+    </div>
+
+    <main class="main-container">
+      <section class="hero-banner">
+        <div class="hero-content">
+          <div class="badge-banner">
+            <i class="fa-solid fa-shield-cat"></i> Fan Ticket Vault
+          </div>
+          <h1>Fair Concert Ticketing.<br><span class="gradient-text">Zero Counterfeits. Zero Scalping.</span></h1>
+          <p>Mint authentic passes directly, buy/sell safely within smart contract price caps, and display your dynamic 60-second QR entrance pass at the concert gate.</p>
+        </div>
+      </section>
+
+      <!-- TAB 1: Discover -->
+      <section id="tab-explore" class="tab-content active">
+        <div class="section-header">
+          <div>
+            <h2>Upcoming Live Concerts</h2>
+            <p class="section-desc">Select an event to mint your verified on-chain entrance pass</p>
+          </div>
+          <div class="filter-controls">
+            <button class="btn btn-filter active" onclick="filterEvents('all')">All Events</button>
+            <button class="btn btn-filter" onclick="filterEvents('rock')">Rock / Indie</button>
+            <button class="btn btn-filter" onclick="filterEvents('electronic')">Electronic</button>
+            <button class="btn btn-filter" onclick="filterEvents('classical')">Orchestra</button>
+          </div>
+        </div>
+        <div class="events-grid" id="eventsGrid"></div>
+      </section>
+
+      <!-- TAB 2: My Tickets -->
+      <section id="tab-tickets" class="tab-content">
+        <div class="section-header">
+          <div>
+            <h2>My Ticket Pass Vault</h2>
+            <p class="section-desc">Your verified concert passes with dynamic cryptographic admission QR codes</p>
+          </div>
+        </div>
+
+        <div id="noTicketsPrompt" class="empty-state">
+          <div class="empty-icon"><i class="fa-solid fa-ticket"></i></div>
+          <h3>No Tickets In Your Vault Yet</h3>
+          <p>You haven't minted or purchased any concert passes yet.</p>
+          <button class="btn btn-primary" onclick="switchFanTab('explore')"><i class="fa-solid fa-compass"></i> Discover Concerts</button>
+        </div>
+
+        <div class="tickets-grid" id="myTicketsGrid"></div>
+      </section>
+
+      <!-- TAB 3: Resale Marketplace -->
+      <section id="tab-marketplace" class="tab-content">
+        <div class="section-header">
+          <div>
+            <h2>Anti-Scalping Resale Marketplace</h2>
+            <p class="section-desc">Fans can safely buy and sell spare passes within smart contract price caps.</p>
+          </div>
+        </div>
+
+        <div id="noResalePrompt" class="empty-state">
+          <div class="empty-icon"><i class="fa-solid fa-store-slash"></i></div>
+          <h3>No Tickets Listed for Resale</h3>
+          <p>There are currently no passes listed on the secondary market.</p>
+          <button class="btn btn-outline" onclick="switchFanTab('tickets')">Go to My Tickets</button>
+        </div>
+
+        <div class="resale-grid" id="resaleGrid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- 3. ORGANIZER & GATEKEEPER PORTAL (Logged in as organizer) -->
+  <!-- ========================================================= -->
+  <div id="organizerPortalWrapper" class="main-app-wrapper hidden">
+    <header class="navbar organizer-navbar">
+      <div class="nav-container">
+        <div class="brand-logo">
+          <div class="logo-icon organizer-logo-icon"><i class="fa-solid fa-shield-halved"></i></div>
+          <div class="logo-text">
+            <span class="logo-title">BlockTicket</span>
+            <span class="logo-tag organizer-tag">Organizer & Gate Portal</span>
+          </div>
+        </div>
+
+        <nav class="nav-tabs">
+          <button class="nav-btn active" data-orgtab="scanner" onclick="switchOrgTab('scanner')">
+            <i class="fa-solid fa-qrcode"></i> Gate Admission Scanner
+          </button>
+          <button class="nav-btn" data-orgtab="create" onclick="switchOrgTab('create')">
+            <i class="fa-solid fa-calendar-plus"></i> Create Concert
+          </button>
+          <button class="nav-btn" data-orgtab="events" onclick="switchOrgTab('events')">
+            <i class="fa-solid fa-list-check"></i> Manage Events & Escrow
+          </button>
+        </nav>
+
+        <div class="nav-actions">
+          <div class="user-profile-badge organizer-profile-badge">
+            <div class="user-avatar organizer-avatar" id="orgAvatar">O</div>
+            <div class="user-info-text">
+              <span class="user-display-name" id="orgDisplayName">Organizer Staff</span>
+              <span class="user-wallet-address" id="orgWalletAddr">0x000...000</span>
+            </div>
+            <button class="logout-mini-btn" onclick="handleLogout()" title="Sign Out">
+              <i class="fa-solid fa-arrow-right-from-bracket"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="simulation-alert-bar organizer-alert-bar">
+      <i class="fa-solid fa-user-shield"></i>
+      <span id="orgNoticeText">Organizer Session: Authorized to scan tickets, create events, and complete escrow payouts.</span>
+    </div>
+
+    <main class="main-container">
+      <!-- ORG TAB 1: Gate Scanner -->
+      <section id="orgtab-scanner" class="org-tab-content active">
+        <div class="portal-card scanner-main-card">
+          <div class="card-title">
+            <i class="fa-solid fa-qrcode"></i> Live Gatekeeper Scanner
+          </div>
+          <p class="card-subtitle">Verify dynamic cryptographic attendee passes at the entrance gate.</p>
+          
+          <div class="scanner-input-group">
+            <label for="scanTicketInput">Scan / Paste Attendee Dynamic QR JSON Payload or Ticket ID</label>
+            <div class="input-with-button">
+              <input type="text" id="scanTicketInput" placeholder='{"ticketId":1,"timestamp":..., "signature":...} or 1'>
+              <button class="btn btn-primary" onclick="handleScanTicket()"><i class="fa-solid fa-check-double"></i> Validate & Admit</button>
+            </div>
+            <small style="color: var(--text-dim); margin-top: 0.5rem; display: block;">
+              Verifies: 1) Cryptographic signature matches owner, 2) Freshness window (within 60 seconds), 3) Token status != Redeemed
+            </small>
+          </div>
+
+          <div id="gateValidationResult" class="validation-result-panel hidden"></div>
+        </div>
+      </section>
+
+      <!-- ORG TAB 2: Create Concert -->
+      <section id="orgtab-create" class="org-tab-content">
+        <div class="portal-card">
+          <div class="card-title"><i class="fa-solid fa-calendar-plus"></i> Create Concert Event</div>
+          <p class="card-subtitle">Deploy a new concert to the blockchain with per-event anti-scalping bounds</p>
+
+          <form id="createEventForm" onsubmit="handleCreateEvent(event)" class="form-container">
+            <div class="form-group">
+              <label for="eventName">Concert / Artist Name</label>
+              <input type="text" id="eventName" required placeholder="e.g. Neon Horizon Tour">
+            </div>
+
+            <div class="form-group">
+              <label for="eventVenue">Venue & City</label>
+              <input type="text" id="eventVenue" required placeholder="e.g. Madison Square Garden">
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="eventDate">Date & Time</label>
+                <input type="datetime-local" id="eventDate" required>
+              </div>
+              <div class="form-group">
+                <label for="eventPrice">Price (ETH)</label>
+                <input type="number" id="eventPrice" step="0.001" min="0.001" required placeholder="0.05">
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="eventCapacity">Capacity</label>
+                <input type="number" id="eventCapacity" min="1" required placeholder="500">
+              </div>
+              <div class="form-group">
+                <label for="eventMaxPerWallet">Max Tickets / Wallet</label>
+                <input type="number" id="eventMaxPerWallet" min="1" max="10" required placeholder="4">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="eventResaleMarkup">Max Allowed Resale Markup (%)</label>
+              <input type="number" id="eventResaleMarkup" min="0" max="50" required value="10" placeholder="10">
+              <small style="color: var(--text-dim);">Global admin ceiling is 50%</small>
+            </div>
+
+            <div class="form-group">
+              <label for="eventBanner">Cover Image URL</label>
+              <input type="url" id="eventBanner" required placeholder="https://images.unsplash.com/...">
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block">
+              <i class="fa-solid fa-rocket"></i> Publish Concert to Blockchain
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ORG TAB 3: Manage Events & Escrow -->
+      <section id="orgtab-events" class="org-tab-content">
+        <div class="section-header">
+          <div>
+            <h2>Manage Concerts & Escrow</h2>
+            <p class="section-desc">Mark events as completed to withdraw escrow revenue, or cancel to enable refunds</p>
+          </div>
+        </div>
+        <div class="events-grid" id="orgEventsGrid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Buy Modal -->
+  <div id="buyModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="buyModalTitle">Purchase Ticket</h3>
+        <button class="modal-close-btn" onclick="closeModal('buyModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="event-summary-box" id="buyModalEventSummary"></div>
+        <div class="form-group">
+          <label>Select Ticket Tier</label>
+          <div class="tier-selector">
+            <label class="tier-option active">
+              <input type="radio" name="tierSelect" value="General Admission" checked>
+              <div class="tier-info">
+                <strong>General Admission</strong>
+                <span>Floor & standing</span>
+              </div>
+              <span class="tier-badge">Standard</span>
+            </label>
+            <label class="tier-option">
+              <input type="radio" name="tierSelect" value="VIP Lounge">
+              <div class="tier-info">
+                <strong>VIP Lounge Pass</strong>
+                <span>Fast track entry</span>
+              </div>
+              <span class="tier-badge gold">VIP</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="price-breakdown">
+          <div class="price-row">
+            <span>Ticket Price (Held in Escrow)</span>
+            <span id="modalTicketPrice">0.05 ETH</span>
+          </div>
+          <div class="price-row total">
+            <span>Total Payment</span>
+            <span id="modalTotalPayment" class="highlight-price">0.05 ETH</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('buyModal')">Cancel</button>
+        <button class="btn btn-primary" id="confirmBuyBtn" onclick="executeBuyTicket()">
+          <i class="fa-solid fa-lock"></i> Confirm Purchase
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resale Modal -->
+  <div id="resaleModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>List Ticket on Resale Market</h3>
+        <button class="modal-close-btn" onclick="closeModal('resaleModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="event-summary-box" id="resaleModalSummary"></div>
+        <div class="anti-scalp-alert">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <div>
+            <strong>Anti-Scalping Rule Enforced</strong>
+            <p>Maximum allowed price: <span id="resaleMaxCapText" class="text-highlight">0.055 ETH</span>. 5% royalty will go to the artist.</p>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="resalePriceInput">Resale Price (ETH)</label>
+          <input type="number" id="resalePriceInput" step="0.001" min="0.001">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="closeModal('resaleModal')">Cancel</button>
+        <button class="btn btn-primary" onclick="executeListResale()">
+          <i class="fa-solid fa-tags"></i> List on Market
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dynamic QR Modal -->
+  <div id="qrModal" class="modal-backdrop hidden">
+    <div class="modal-card qr-card-modal">
+      <div class="modal-header">
+        <h3>Dynamic Cryptographic Gate Pass</h3>
+        <button class="modal-close-btn" onclick="closeModal('qrModal')">&times;</button>
+      </div>
+      <div class="modal-body text-center">
+        <div id="modalQrCode" class="qr-container"></div>
+        <h4 id="qrConcertName" class="mt-2">Concert Name</h4>
+        
+        <div class="qr-details-grid">
+          <div><small>Ticket ID</small><p id="qrTicketId" class="font-bold">#1</p></div>
+          <div><small>Tier</small><p id="qrTier" class="font-bold">VIP</p></div>
+          <div><small>Status</small><p id="qrStatus" class="badge-status">VALID</p></div>
+          <div><small>Expires in</small><p id="qrCountdown" class="font-bold" style="color: #38bdf8;">60s</p></div>
+        </div>
+
+        <div class="qr-payload-box">
+          <small class="qr-payload-label">Cryptographic QR Payload (60s Freshness):</small>
+          <textarea id="qrPayloadText" class="qr-payload-textarea" readonly></textarea>
+        </div>
+
+        <button class="btn btn-outline btn-sm btn-block" onclick="refreshQrPass()">
+          <i class="fa-solid fa-rotate-right"></i> Refresh QR Signature
+        </button>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-block" onclick="closeModal('qrModal')">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="footer-content">
+      <div class="footer-brand"><i class="fa-solid fa-ticket-simple"></i> BlockTicket</div>
+      <p>Decentralized Fair Concert Ticketing System.</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
