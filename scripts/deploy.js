@@ -25,9 +25,10 @@ async function main() {
   let tx = await concertTicket.connect(admin).approveOrganizer(organizerAddr);
   await tx.wait();
 
-  // Create initial demo event
+  // Create initial demo events
   const oneWeekLater = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
-  const ticketPrice = hre.ethers.parseEther("0.05");
+  const twoWeeksLater = Math.floor(Date.now() / 1000) + 14 * 24 * 60 * 60;
+  const oneMonthLater = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
 
   const signerForEvent = organizer || admin;
   tx = await concertTicket.connect(signerForEvent).createEvent({
@@ -35,13 +36,39 @@ async function main() {
     venue: "Madison Square Garden, New York",
     imageURI: "https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&w=1200&q=80",
     eventTimestamp: oneWeekLater,
-    ticketPrice: ticketPrice,
+    ticketPrice: hre.ethers.parseEther("0.05"),
     totalCapacity: 500,
     maxPerWallet: 4,
     maxResaleMarkupPercent: 10
   });
   await tx.wait();
   console.log("✓ Event #1 created with 10% resale cap!");
+
+  tx = await concertTicket.connect(signerForEvent).createEvent({
+    name: "Cyberpunk Symphony Orchestra",
+    venue: "Royal Albert Hall, London",
+    imageURI: "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?auto=format&fit=crop&w=1200&q=80",
+    eventTimestamp: twoWeeksLater,
+    ticketPrice: hre.ethers.parseEther("0.035"),
+    totalCapacity: 350,
+    maxPerWallet: 2,
+    maxResaleMarkupPercent: 15
+  });
+  await tx.wait();
+  console.log("✓ Event #2 created with 15% resale cap!");
+
+  tx = await concertTicket.connect(signerForEvent).createEvent({
+    name: "Electric Valley Festival",
+    venue: "Red Rocks Amphitheatre, Colorado",
+    imageURI: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
+    eventTimestamp: oneMonthLater,
+    ticketPrice: hre.ethers.parseEther("0.08"),
+    totalCapacity: 800,
+    maxPerWallet: 6,
+    maxResaleMarkupPercent: 12
+  });
+  await tx.wait();
+  console.log("✓ Event #3 created with 12% resale cap!");
 
   const frontendConfigDir = path.join(__dirname, "../frontend");
   if (!fs.existsSync(frontendConfigDir)) {

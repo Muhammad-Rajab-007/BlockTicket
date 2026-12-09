@@ -1,10 +1,8 @@
 /**
  * BlockTicket - Dual Portal Logic (Fan vs Organizer/Gatekeeper)
- * - Users can choose "Login as Fan" or "Login as Organizer / Gatekeeper"
- * - Routes to the corresponding dedicated portal
+ * Supports Hybrid Web2 (Email/Social simulation) and Live MetaMask Web3 (Hardhat / EVM).
  */
 
-// Contract ABI
 const CONTRACT_ABI = [
   "event EventCreated(uint256 indexed eventId, string name, address indexed organizer, uint256 ticketPrice, uint256 totalCapacity, uint256 maxResaleMarkupPercent)",
   "event TicketMinted(uint256 indexed ticketId, uint256 indexed eventId, address indexed buyer, uint256 seatNumber, string tier)",
@@ -12,6 +10,7 @@ const CONTRACT_ABI = [
   "event TicketResaleCancelled(uint256 indexed ticketId, address indexed seller)",
   "event TicketPurchasedOnResale(uint256 indexed ticketId, address indexed previousOwner, address indexed newOwner, uint256 price)",
   "event TicketRedeemed(uint256 indexed ticketId, uint256 indexed eventId, address indexed attendee)",
+  "function createEvent(tuple(string name, string venue, string imageURI, uint256 eventTimestamp, uint256 ticketPrice, uint256 totalCapacity, uint256 maxPerWallet, uint256 maxResaleMarkupPercent) args) returns (uint256)",
   "function purchaseTicket(uint256 _eventId, string _tier) payable returns (uint256)",
   "function listTicketForResale(uint256 _ticketId, uint256 _resalePrice)",
   "function cancelResaleListing(uint256 _ticketId)",
@@ -19,25 +18,35 @@ const CONTRACT_ABI = [
   "function redeemTicket(uint256 _ticketId)",
   "function completeEvent(uint256 _eventId)",
   "function withdrawEscrow(uint256 _eventId)",
+  "function cancelEvent(uint256 _eventId)",
+  "function claimRefund(uint256 _ticketId)",
   "function fetchEvent(uint256 _eventId) view returns (tuple(uint256 id, address organizer, string name, string venue, string imageURI, uint256 eventTimestamp, uint256 ticketPrice, uint256 totalCapacity, uint256 ticketsSold, uint256 maxPerWallet, uint256 maxResaleMarkupPercent, uint8 status, uint256 escrowBalance, bool escrowWithdrawn))",
   "function getTicket(uint256 _ticketId) view returns (uint256 ticketId, uint256 eventId, uint256 seatNumber, string tier, bool isRedeemed, address currentOwner)",
+  "function totalEvents() view returns (uint256)",
+  "function totalTicketsMinted() view returns (uint256)",
+  "function resaleListings(uint256 _ticketId) view returns (uint256 ticketId, address seller, uint256 price, bool isListed)",
+  "function ticketRefunded(uint256 _ticketId) view returns (bool)",
   "function ownerOf(uint256 _ticketId) view returns (address)"
 ];
 
 // Current State
 let selectedRole = "user"; // 'user' (Fan) or 'organizer'
-let currentUser = null; // { type, name, email, walletAddress, role: 'user' | 'organizer' }
+let currentUser = null;
 let isWeb3Live = false;
 let userAddress = null;
+let userBalanceETH = null;
 let provider = null;
 let signer = null;
 let contract = null;
 let contractAddress = null;
+let expectedChainId = 31337;
+let ethereumListenersBound = false;
 
 let qrTimer = null;
 let activeQrTicket = null;
+let activeCategoryFilter = "all";
 
-// Simulated in-memory database
+// Simulated fallback database (used when not connected via MetaMask)
 let simulatedEvents = [
   {
     id: 1,
@@ -54,7 +63,8 @@ let simulatedEvents = [
     maxResaleMarkupPercent: 10,
     organizer: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
     status: "Active",
-    escrowBalanceETH: 17.1
+    escrowBalanceETH: 17.1,
+    escrowWithdrawn: false
   },
   {
     id: 2,
@@ -71,7 +81,26 @@ let simulatedEvents = [
     maxResaleMarkupPercent: 15,
     organizer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
     status: "Active",
-    escrowBalanceETH: 7.35
+    escrowBalanceETH: 7.35,
+    escrowWithdrawn: false
+  },
+  {
+    id: 3,
+    name: "Electric Valley Festival",
+    venue: "Red Rocks Amphitheatre, Colorado",
+    category: "electronic",
+    imageURI: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80",
+    date: "Jan 09, 2027 • 6:30 PM",
+    timestamp: Date.now() + 32 * 86400000,
+    priceETH: 0.08,
+    capacity: 800,
+    sold: 620,
+    maxPerWallet: 6,
+    maxResaleMarkupPercent: 12,
+    organizer: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    status: "Active",
+    escrowBalanceETH: 49.6,
+    escrowWithdrawn: false
   }
 ];
 
@@ -82,25 +111,48 @@ let simulatedTickets = [
     seatNumber: 142,
     tier: "VIP Lounge",
     isRedeemed: false,
+    isRefunded: false,
     owner: "0x71C63F3248A8a912B9D907578D24E38914Ac849F",
     isListed: false,
     resalePrice: 0
+  },
+  {
+    ticketId: 102,
+    eventId: 3,
+    seatNumber: 620,
+    tier: "General Admission",
+    isRedeemed: false,
+    isRefunded: false,
+    owner: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    isListed: true,
+    resalePrice: 0.085
   }
 ];
 
-let simulatedResales = [];
+let simulatedResales = [
+  {
+    ticketId: 102,
+    eventId: 3,
+    seatNumber: 620,
+    tier: "General Admission",
+    price: 0.085,
+    seller: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    originalPrice: 0.08
+  }
+];
 let currentSelectedEvent = null;
 let currentSelectedTicketForResale = null;
 
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", async () => {
+  await loadSavedContractAddress();
   renderEvents();
   renderMyTickets();
   renderResaleMarket();
+  renderOrgKpis();
   renderOrgEvents();
   setupTierSelector();
-  loadSavedContractAddress();
-  checkAuthOnStartup();
+  await checkAuthOnStartup();
 });
 
 async function loadSavedContractAddress() {
@@ -111,8 +163,18 @@ async function loadSavedContractAddress() {
       if (data.contractAddress) {
         contractAddress = data.contractAddress;
       }
+      if (data.chainId) {
+        expectedChainId = Number(data.chainId);
+      }
     }
-  } catch (err) {}
+  } catch (err) {
+    // deployment.json absent when running purely in offline demo mode
+  }
+
+  const guideAddrEl = document.getElementById("mmGuideContractAddr");
+  if (guideAddrEl) {
+    guideAddrEl.innerText = contractAddress || "Not deployed yet (run deploy.js)";
+  }
 }
 
 // -------------------------------------------------------------
@@ -143,7 +205,252 @@ function selectLoginRole(role) {
 }
 
 // -------------------------------------------------------------
-// AUTHENTICATION LOGIC (Fan vs Organizer Portal Routing)
+// METAMASK CONNECTION & HARDHAT NETWORK SWITCHING
+// -------------------------------------------------------------
+
+async function ensureExpectedNetwork() {
+  if (!window.ethereum || !expectedChainId) return;
+
+  const targetChainHex = "0x" + expectedChainId.toString(16);
+  const currentChainHex = await window.ethereum.request({ method: "eth_chainId" });
+  if (currentChainHex && currentChainHex.toLowerCase() === targetChainHex.toLowerCase()) {
+    return;
+  }
+
+  try {
+    await window.ethereum.request({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: targetChainHex }]
+    });
+  } catch (switchErr) {
+    // 4902 = chain not added to MetaMask yet
+    if (switchErr.code === 4902 && expectedChainId === 31337) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: targetChainHex,
+          chainName: "BlockTicket Hardhat Localhost",
+          rpcUrls: ["http://127.0.0.1:8545"],
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }
+        }]
+      });
+    } else {
+      throw switchErr;
+    }
+  }
+}
+
+function bindEthereumListeners() {
+  if (!window.ethereum || ethereumListenersBound) return;
+  ethereumListenersBound = true;
+
+  window.ethereum.on("accountsChanged", async (accounts) => {
+    if (!accounts || accounts.length === 0) {
+      if (currentUser && currentUser.type === "web3") {
+        handleLogout();
+      }
+      return;
+    }
+    if (currentUser && currentUser.type === "web3") {
+      await setupMetaMaskSession(currentUser.role, false);
+      showToast(`MetaMask account switched to ${accounts[0].slice(0, 6)}...${accounts[0].slice(-4)}`, "info");
+    }
+  });
+
+  window.ethereum.on("chainChanged", async () => {
+    if (currentUser && currentUser.type === "web3") {
+      await setupMetaMaskSession(currentUser.role, false);
+    }
+  });
+}
+
+async function setupMetaMaskSession(role, promptAccounts = true) {
+  if (!window.ethereum) {
+    const urlEl = document.getElementById("mmGuideAppUrl");
+    if (urlEl) urlEl.innerText = window.location.origin;
+    openModal("metamaskGuideModal");
+    return false;
+  }
+
+  try {
+    const method = promptAccounts ? "eth_requestAccounts" : "eth_accounts";
+    const accounts = await window.ethereum.request({ method });
+    if (!accounts || accounts.length === 0) {
+      return false;
+    }
+
+    if (promptAccounts) {
+      await ensureExpectedNetwork();
+    }
+
+    provider = new ethers.BrowserProvider(window.ethereum);
+    signer = await provider.getSigner();
+    const addr = await signer.getAddress();
+    const balWei = await provider.getBalance(addr);
+    userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(4);
+
+    if (contractAddress) {
+      contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer);
+    }
+
+    isWeb3Live = true;
+    userAddress = addr;
+    selectedRole = role;
+
+    currentUser = {
+      type: "web3",
+      name: role === "organizer" ? "Organizer Wallet" : "MetaMask Fan",
+      email: `MetaMask (${userBalanceETH} ETH)`,
+      walletAddress: addr,
+      signer: signer,
+      role: role
+    };
+
+    bindEthereumListeners();
+    saveSession(currentUser);
+    routeToPortal(role);
+    await syncFromBlockchain();
+    return true;
+  } catch (err) {
+    if (promptAccounts) {
+      showToast("MetaMask connection failed: " + (err.message || err), "error");
+    }
+    return false;
+  }
+}
+
+async function handleMetaMaskAuth() {
+  const ok = await setupMetaMaskSession(selectedRole, true);
+  if (ok) {
+    showToast(`Connected MetaMask as ${selectedRole.toUpperCase()}!`, "success");
+  }
+}
+
+async function connectMetaMaskDirectly(role) {
+  const ok = await setupMetaMaskSession(role, true);
+  if (ok) {
+    showToast(`Switched to live MetaMask wallet (${userAddress.slice(0, 6)}...${userAddress.slice(-4)})`, "success");
+  }
+}
+
+function copyAppUrl() {
+  const url = window.location.origin;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      showToast(`Copied ${url} to clipboard!`, "success");
+    });
+  } else {
+    showToast(`Open ${url} in Chrome/Brave/Edge with MetaMask installed.`, "info");
+  }
+}
+
+async function syncFromBlockchain() {
+  if (!isWeb3Live || !contract) return;
+
+  try {
+    const evCount = Number(await contract.totalEvents());
+    const statusLabels = ["Active", "Completed", "Cancelled"];
+    const onChainEvents = [];
+
+    for (let i = 1; i <= evCount; i++) {
+      const ev = await contract.fetchEvent(i);
+      const tsMs = Number(ev.eventTimestamp) * 1000;
+      onChainEvents.push({
+        id: Number(ev.id),
+        name: ev.name,
+        venue: ev.venue,
+        category: inferEventCategory(ev.name),
+        imageURI: ev.imageURI || "https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&w=1200&q=80",
+        date: new Date(tsMs).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        timestamp: tsMs,
+        priceETH: Number(ethers.formatEther(ev.ticketPrice)),
+        capacity: Number(ev.totalCapacity),
+        sold: Number(ev.ticketsSold),
+        maxPerWallet: Number(ev.maxPerWallet),
+        maxResaleMarkupPercent: Number(ev.maxResaleMarkupPercent),
+        organizer: ev.organizer,
+        status: statusLabels[Number(ev.status)] || "Active",
+        escrowBalanceETH: Number(ethers.formatEther(ev.escrowBalance)),
+        escrowWithdrawn: ev.escrowWithdrawn
+      });
+    }
+
+    const tixCount = Number(await contract.totalTicketsMinted());
+    const onChainTickets = [];
+    const onChainResales = [];
+
+    for (let j = 1; j <= tixCount; j++) {
+      const t = await contract.getTicket(j);
+      const listing = await contract.resaleListings(j);
+      const refunded = await contract.ticketRefunded(j);
+      const tid = Number(t[0]);
+      const eid = Number(t[1]);
+      const seat = Number(t[2]);
+      const tier = t[3];
+      const redeemed = t[4];
+      const owner = t[5];
+      const isListed = listing[3];
+      const listingPriceETH = Number(ethers.formatEther(listing[2]));
+
+      onChainTickets.push({
+        ticketId: tid,
+        eventId: eid,
+        seatNumber: seat,
+        tier: tier,
+        isRedeemed: redeemed,
+        isRefunded: refunded,
+        owner: owner,
+        isListed: isListed,
+        resalePrice: isListed ? listingPriceETH : 0
+      });
+
+      if (isListed) {
+        const parentEv = onChainEvents.find(e => e.id === eid);
+        onChainResales.push({
+          ticketId: tid,
+          eventId: eid,
+          seatNumber: seat,
+          tier: tier,
+          price: listingPriceETH,
+          seller: listing[1],
+          originalPrice: parentEv ? parentEv.priceETH : listingPriceETH
+        });
+      }
+    }
+
+    simulatedEvents = onChainEvents;
+    simulatedTickets = onChainTickets;
+    simulatedResales = onChainResales;
+
+    if (provider && userAddress) {
+      const balWei = await provider.getBalance(userAddress);
+      userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(4);
+      if (currentUser && currentUser.type === "web3") {
+        currentUser.email = `MetaMask (${userBalanceETH} ETH)`;
+      }
+    }
+
+    updateMetaMaskNavButtons();
+    updateFanHeader();
+    updateOrganizerHeader();
+    renderEvents();
+    renderMyTickets();
+    renderResaleMarket();
+    renderOrgEvents();
+  } catch (err) {
+    console.warn("Could not read on-chain state (check MetaMask network matches Hardhat 31337):", err);
+  }
+}
+
+function inferEventCategory(name) {
+  const lower = (name || "").toLowerCase();
+  if (lower.includes("symphony") || lower.includes("orchestra") || lower.includes("jazz")) return "classical";
+  if (lower.includes("electric") || lower.includes("cyber") || lower.includes("edm")) return "electronic";
+  return "rock";
+}
+
+// -------------------------------------------------------------
+// AUTHENTICATION LOGIC (Web2 Simulation vs Web3 MetaMask)
 // -------------------------------------------------------------
 
 function generateDeterministicWallet(seedString) {
@@ -165,12 +472,15 @@ function generateDeterministicWallet(seedString) {
   }
 }
 
-function checkAuthOnStartup() {
+async function checkAuthOnStartup() {
   const saved = localStorage.getItem("blockticket_user_session");
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      if (parsed.email) {
+      if (parsed.type === "web3") {
+        const restored = await setupMetaMaskSession(parsed.role || "user", false);
+        if (restored) return;
+      } else if (parsed.email) {
         const wallet = generateDeterministicWallet(parsed.email.toLowerCase() + "_RESTORED");
         currentUser = {
           ...parsed,
@@ -196,15 +506,14 @@ function showLoginScreen() {
 
 function routeToPortal(role) {
   document.getElementById("loginScreen").classList.add("hidden");
+  updateMetaMaskNavButtons();
 
   if (role === "organizer") {
-    // Show Organizer Portal
     document.getElementById("organizerPortalWrapper").classList.remove("hidden");
     document.getElementById("fanPortalWrapper").classList.add("hidden");
     updateOrganizerHeader();
     renderOrgEvents();
   } else {
-    // Show Fan Portal
     document.getElementById("fanPortalWrapper").classList.remove("hidden");
     document.getElementById("organizerPortalWrapper").classList.add("hidden");
     updateFanHeader();
@@ -212,17 +521,46 @@ function routeToPortal(role) {
   }
 }
 
-// Email Login
+function updateMetaMaskNavButtons() {
+  const fanBtn = document.getElementById("fanMetaMaskBtn");
+  const fanText = document.getElementById("fanMetaMaskBtnText");
+  const orgBtn = document.getElementById("orgMetaMaskBtn");
+  const orgText = document.getElementById("orgMetaMaskBtnText");
+
+  if (isWeb3Live && userAddress) {
+    const label = userBalanceETH !== null ? `MetaMask • ${userBalanceETH} ETH` : "MetaMask Live";
+    if (fanBtn && fanText) {
+      fanBtn.classList.add("connected");
+      fanText.innerText = label;
+    }
+    if (orgBtn && orgText) {
+      orgBtn.classList.add("connected");
+      orgText.innerText = label;
+    }
+  } else {
+    if (fanBtn && fanText) {
+      fanBtn.classList.remove("connected");
+      fanText.innerText = "Connect MetaMask";
+    }
+    if (orgBtn && orgText) {
+      orgBtn.classList.remove("connected");
+      orgText.innerText = "Connect MetaMask";
+    }
+  }
+}
+
 function handleEmailAuth(e) {
   e.preventDefault();
   const email = document.getElementById("gatewayEmail").value.trim();
   const password = document.getElementById("gatewayPassword").value;
 
   if (!email || !password) {
-    alert("Please enter both email and password");
+    showToast("Please enter both email and password", "error");
     return;
   }
 
+  isWeb3Live = false;
+  contract = null;
   const embeddedWallet = generateDeterministicWallet(email.toLowerCase() + password);
 
   currentUser = {
@@ -238,11 +576,12 @@ function handleEmailAuth(e) {
   userAddress = embeddedWallet.address;
   saveSession(currentUser);
   routeToPortal(selectedRole);
-  showToast(`Welcome, ${currentUser.name}! Logged in as ${selectedRole.toUpperCase()}.`, "success");
+  showToast(`Welcome, ${currentUser.name}! Logged in as ${selectedRole.toUpperCase()} (Browser Simulation).`, "success");
 }
 
-// Social Login
 function handleSocialLogin(providerName) {
+  isWeb3Live = false;
+  contract = null;
   const mockEmail = selectedRole === "organizer" ? "events.mgmt@livevenue.com" : "alex.fan@gmail.com";
   const name = selectedRole === "organizer" ? "Live Venue Organizer" : "Alex Johnson";
   const embeddedWallet = generateDeterministicWallet(mockEmail + "_GOOGLE_TOKEN");
@@ -260,43 +599,7 @@ function handleSocialLogin(providerName) {
   userAddress = embeddedWallet.address;
   saveSession(currentUser);
   routeToPortal(selectedRole);
-  showToast(`Signed in via ${providerName} as ${selectedRole.toUpperCase()}!`, "success");
-}
-
-// Web3 MetaMask Login
-async function handleMetaMaskAuth() {
-  if (window.ethereum) {
-    try {
-      provider = new ethers.BrowserProvider(window.ethereum);
-      const accounts = await provider.send("eth_requestAccounts", []);
-      const addr = accounts[0];
-      signer = await provider.getSigner();
-
-      if (contractAddress) {
-        contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer);
-      }
-
-      isWeb3Live = true;
-      userAddress = addr;
-
-      currentUser = {
-        type: "web3",
-        name: selectedRole === "organizer" ? "Organizer Admin" : "Web3 Fan",
-        email: "MetaMask Wallet",
-        walletAddress: addr,
-        signer: signer,
-        role: selectedRole
-      };
-
-      saveSession(currentUser);
-      routeToPortal(selectedRole);
-      showToast(`Connected MetaMask as ${selectedRole.toUpperCase()}!`, "success");
-    } catch (err) {
-      alert("Wallet connection rejected: " + err.message);
-    }
-  } else {
-    alert("MetaMask extension not found. Please log in with Email or Google!");
-  }
+  showToast(`Signed in via ${providerName} as ${selectedRole.toUpperCase()} (Browser Simulation)!`, "success");
 }
 
 function updateFanHeader() {
@@ -304,7 +607,8 @@ function updateFanHeader() {
   document.getElementById("fanDisplayName").innerText = currentUser.name;
   document.getElementById("fanWalletAddr").innerText = `${currentUser.walletAddress.slice(0, 6)}...${currentUser.walletAddress.slice(-4)}`;
   document.getElementById("fanAvatar").innerText = currentUser.name.charAt(0).toUpperCase();
-  document.getElementById("fanNoticeText").innerHTML = `Fan Session: Logged in as <strong>${currentUser.email}</strong> • Wallet: <code style="color:#38bdf8;">${currentUser.walletAddress}</code>`;
+  const modeTag = isWeb3Live ? "Live MetaMask Blockchain" : "Browser Simulation Mode";
+  document.getElementById("fanNoticeText").innerHTML = `${modeTag}: <strong>${currentUser.email}</strong> • Wallet: <code class="notice-wallet-code">${currentUser.walletAddress}</code>`;
 }
 
 function updateOrganizerHeader() {
@@ -312,14 +616,20 @@ function updateOrganizerHeader() {
   document.getElementById("orgDisplayName").innerText = currentUser.name;
   document.getElementById("orgWalletAddr").innerText = `${currentUser.walletAddress.slice(0, 6)}...${currentUser.walletAddress.slice(-4)}`;
   document.getElementById("orgAvatar").innerText = "O";
-  document.getElementById("orgNoticeText").innerHTML = `Organizer & Gatekeeper Session: <strong>${currentUser.email}</strong> • Authorized Gate Address: <code style="color:#fbbf24;">${currentUser.walletAddress}</code>`;
+  const modeTag = isWeb3Live ? "Live MetaMask Blockchain" : "Browser Simulation Mode";
+  document.getElementById("orgNoticeText").innerHTML = `${modeTag}: <strong>${currentUser.email}</strong> • Gate Address: <code class="notice-wallet-code">${currentUser.walletAddress}</code>`;
 }
 
 function handleLogout() {
   currentUser = null;
   userAddress = null;
+  userBalanceETH = null;
   isWeb3Live = false;
+  provider = null;
+  signer = null;
+  contract = null;
   localStorage.removeItem("blockticket_user_session");
+  updateMetaMaskNavButtons();
   showLoginScreen();
   showToast("You have been signed out.", "info");
 }
@@ -336,7 +646,7 @@ function saveSession(user) {
 }
 
 // -------------------------------------------------------------
-// FAN PORTAL TAB SWITCHER
+// FAN & ORGANIZER PORTAL TAB SWITCHERS
 // -------------------------------------------------------------
 
 function switchFanTab(tabId) {
@@ -347,10 +657,6 @@ function switchFanTab(tabId) {
     tab.classList.toggle("active", tab.id === `tab-${tabId}`);
   });
 }
-
-// -------------------------------------------------------------
-// ORGANIZER PORTAL TAB SWITCHER
-// -------------------------------------------------------------
 
 function switchOrgTab(tabId) {
   document.querySelectorAll("#organizerPortalWrapper .nav-btn").forEach(btn => {
@@ -379,16 +685,34 @@ function showToast(message, type = "info") {
   }, 4000);
 }
 
-function renderEvents(filter = "all") {
+function renderEvents(filter = activeCategoryFilter) {
   const container = document.getElementById("eventsGrid");
   if (!container) return;
   container.innerHTML = "";
 
-  const filtered = filter === "all" ? simulatedEvents : simulatedEvents.filter(e => e.category === filter);
+  const searchInput = document.getElementById("eventSearchInput");
+  const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+
+  const filtered = simulatedEvents.filter(e => {
+    const matchesCat = filter === "all" || e.category === filter;
+    const matchesQuery = !query || e.name.toLowerCase().includes(query) || e.venue.toLowerCase().includes(query);
+    return matchesCat && matchesQuery;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state empty-state-span">
+        <div class="empty-icon"><i class="fa-solid fa-magnifying-glass"></i></div>
+        <h3>No matching concerts</h3>
+        <p>Try clearing your search filter to explore all live events.</p>
+      </div>
+    `;
+    return;
+  }
 
   filtered.forEach(event => {
     const percentSold = Math.min(100, Math.round((event.sold / event.capacity) * 100));
-    const isSoldOut = event.sold >= event.capacity;
+    const isSoldOut = event.sold >= event.capacity || event.status !== "Active";
 
     const card = document.createElement("div");
     card.className = "event-card";
@@ -413,11 +737,11 @@ function renderEvents(filter = "all") {
         </div>
         <div class="event-card-footer">
           <div>
-            <small style="color: var(--text-dim); display:block;">Anti-Scalp Cap</small>
-            <span style="font-size: 0.8rem; color: #a5b4fc;"><i class="fa-solid fa-shield-check"></i> Max +${event.maxResaleMarkupPercent}% Resale</span>
+            <small class="card-muted-label">Anti-Scalp Cap</small>
+            <span class="card-cap-value"><i class="fa-solid fa-shield-check"></i> Max +${event.maxResaleMarkupPercent}% Resale</span>
           </div>
-          <button class="btn btn-primary btn-sm" ${isSoldOut ? 'disabled' : ''} onclick="openBuyModal(${event.id})">
-            ${isSoldOut ? 'Sold Out' : '<i class="fa-solid fa-ticket"></i> Buy Pass'}
+          <button class="btn btn-primary btn-sm card-action-btn" ${isSoldOut ? 'disabled' : ''} onclick="openBuyModal(${event.id})">
+            ${event.status === "Cancelled" ? 'Cancelled' : event.sold >= event.capacity ? 'Sold Out' : '<i class="fa-solid fa-ticket"></i> Buy Pass'}
           </button>
         </div>
       </div>
@@ -427,10 +751,24 @@ function renderEvents(filter = "all") {
 }
 
 function filterEvents(category) {
+  activeCategoryFilter = category;
   document.querySelectorAll(".btn-filter").forEach(btn => {
     btn.classList.toggle("active", btn.textContent.toLowerCase().includes(category) || (category === 'all' && btn.textContent.includes('All')));
   });
   renderEvents(category);
+}
+
+function toggleProcessStep(index) {
+  const items = document.querySelectorAll("#processAccordion .process-item");
+  items.forEach((item, idx) => {
+    const isTarget = idx === index;
+    const willBeActive = isTarget ? !item.classList.contains("active") : false;
+    item.classList.toggle("active", willBeActive);
+    const icon = item.querySelector(".process-toggle-btn i");
+    if (icon) {
+      icon.className = willBeActive ? "fa-solid fa-minus" : "fa-solid fa-plus";
+    }
+  });
 }
 
 function openBuyModal(eventId) {
@@ -441,8 +779,8 @@ function openBuyModal(eventId) {
   document.getElementById("buyModalTitle").innerText = `Purchase Pass: ${event.name}`;
   document.getElementById("buyModalEventSummary").innerHTML = `
     <h4>${event.name}</h4>
-    <p style="font-size: 0.85rem; color: var(--text-muted);">${event.venue} • ${event.date}</p>
-    <p style="font-size: 0.75rem; color: var(--secondary);">Recipient: ${currentUser ? currentUser.email : "You"}</p>
+    <p class="modal-summary-meta">${event.venue} • ${event.date}</p>
+    <p class="modal-summary-wallet">Recipient: ${currentUser ? currentUser.email : "You"}</p>
   `;
   document.getElementById("modalTicketPrice").innerText = `${event.priceETH} ETH (Held in Escrow)`;
   document.getElementById("modalTotalPayment").innerText = `${event.priceETH} ETH`;
@@ -470,16 +808,20 @@ async function executeBuyTicket() {
     try {
       const priceWei = ethers.parseEther(currentSelectedEvent.priceETH.toString());
       const tx = await contract.purchaseTicket(currentSelectedEvent.id, selectedTier, { value: priceWei });
-      showToast(`Transaction sent: ${tx.hash.slice(0, 10)}... (Escrow deposit)`, "info");
+      showToast(`Transaction sent: ${tx.hash.slice(0, 10)}... Confirming in block`, "info");
       await tx.wait();
+      await syncFromBlockchain();
       showToast("Pass minted on blockchain into escrow!", "success");
+      switchTab("tickets");
+      return;
     } catch (err) {
-      showToast("Minting error: " + (err.reason || err.message), "error");
+      showToast("Minting failed: " + (err.reason || err.shortMessage || err.message), "error");
       return;
     }
   }
 
   currentSelectedEvent.sold++;
+  currentSelectedEvent.escrowBalanceETH = Number(((currentSelectedEvent.escrowBalanceETH || 0) + currentSelectedEvent.priceETH).toFixed(4));
   const newTicketId = Math.floor(100 + Math.random() * 900);
   simulatedTickets.push({
     ticketId: newTicketId,
@@ -487,6 +829,7 @@ async function executeBuyTicket() {
     seatNumber: currentSelectedEvent.sold,
     tier: selectedTier,
     isRedeemed: false,
+    isRefunded: false,
     owner: currentUser.walletAddress,
     isListed: false,
     resalePrice: 0
@@ -494,8 +837,13 @@ async function executeBuyTicket() {
 
   renderEvents();
   renderMyTickets();
+  renderOrgEvents();
   showToast(`Ticket #${newTicketId} minted! Payment in escrow.`, "success");
   switchFanTab("tickets");
+}
+
+function switchTab(tabId) {
+  switchFanTab(tabId);
 }
 
 function renderMyTickets() {
@@ -504,7 +852,7 @@ function renderMyTickets() {
   const badge = document.getElementById("myTicketBadge");
   if (!container) return;
 
-  const visibleTickets = currentUser 
+  const visibleTickets = currentUser
     ? simulatedTickets.filter(t => t.owner.toLowerCase() === currentUser.walletAddress.toLowerCase())
     : simulatedTickets;
 
@@ -522,12 +870,20 @@ function renderMyTickets() {
     const event = simulatedEvents.find(e => e.id === ticket.eventId) || {
       name: "Concert Event",
       venue: "Venue",
-      priceETH: 0.05
+      priceETH: 0.05,
+      status: "Active"
     };
 
+    const isCancelled = event.status === "Cancelled";
     let statusClass = "status-active";
     let statusText = "Active Entrance Pass";
-    if (ticket.isRedeemed) {
+    if (ticket.isRefunded) {
+      statusClass = "status-redeemed";
+      statusText = "Refunded";
+    } else if (isCancelled) {
+      statusClass = "status-resale";
+      statusText = "Event Cancelled (Refund Ready)";
+    } else if (ticket.isRedeemed) {
       statusClass = "status-redeemed";
       statusText = "Redeemed / Used";
     } else if (ticket.isListed) {
@@ -540,8 +896,8 @@ function renderMyTickets() {
     stub.innerHTML = `
       <div class="ticket-header">
         <div>
-          <span style="font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase;">BlockTicket Pass</span>
-          <h4 style="font-family: var(--font-display);">ID #${ticket.ticketId}</h4>
+          <span class="ticket-type-label">BlockTicket Pass</span>
+          <h4 class="ticket-id-title">ID #${ticket.ticketId}</h4>
         </div>
         <span class="ticket-badge-pill ${statusClass}">${statusText}</span>
       </div>
@@ -554,22 +910,52 @@ function renderMyTickets() {
           <div class="spec-cell"><small>Face Value</small><span>${event.priceETH} ETH</span></div>
         </div>
         <div class="ticket-actions">
-          <button class="btn btn-outline btn-block btn-sm" onclick="openDynamicQrModal(${ticket.ticketId})">
-            <i class="fa-solid fa-qrcode"></i> Dynamic QR Pass
-          </button>
-          ${!ticket.isRedeemed && !ticket.isListed ? `
-            <button class="btn btn-primary btn-block btn-sm" onclick="openResaleModal(${ticket.ticketId})">
-              <i class="fa-solid fa-tag"></i> Resell
+          ${isCancelled && !ticket.isRefunded ? `
+            <button class="btn btn-primary btn-block btn-sm" onclick="claimRefund(${ticket.ticketId})">
+              <i class="fa-solid fa-hand-holding-dollar"></i> Claim Refund (${event.priceETH} ETH)
             </button>
-          ` : ''}
-          ${ticket.isListed ? `
-            <button class="btn btn-outline btn-block btn-sm" onclick="cancelResale(${ticket.ticketId})">Cancel</button>
-          ` : ''}
+          ` : `
+            <button class="btn btn-outline btn-block btn-sm" onclick="openDynamicQrModal(${ticket.ticketId})">
+              <i class="fa-solid fa-qrcode"></i> Dynamic QR Pass
+            </button>
+            ${!ticket.isRedeemed && !ticket.isListed && !ticket.isRefunded ? `
+              <button class="btn btn-primary btn-block btn-sm" onclick="openResaleModal(${ticket.ticketId})">
+                <i class="fa-solid fa-tag"></i> Resell
+              </button>
+            ` : ''}
+            ${ticket.isListed ? `
+              <button class="btn btn-outline btn-block btn-sm" onclick="cancelResale(${ticket.ticketId})">Cancel</button>
+            ` : ''}
+          `}
         </div>
       </div>
     `;
     container.appendChild(stub);
   });
+}
+
+async function claimRefund(ticketId) {
+  if (isWeb3Live && contract) {
+    try {
+      const tx = await contract.claimRefund(ticketId);
+      showToast("Submitting refund claim...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      showToast(`Refund claimed for Ticket #${ticketId}!`, "success");
+      return;
+    } catch (err) {
+      showToast("Refund failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
+  }
+
+  const ticket = simulatedTickets.find(t => t.ticketId === ticketId);
+  if (ticket) {
+    ticket.isRefunded = true;
+    ticket.isListed = false;
+  }
+  renderMyTickets();
+  showToast(`Simulated refund claimed for Ticket #${ticketId}!`, "success");
 }
 
 function openResaleModal(ticketId) {
@@ -581,17 +967,51 @@ function openResaleModal(ticketId) {
   const maxAllowed = (event.priceETH * (1 + (event.maxResaleMarkupPercent || 10) / 100)).toFixed(4);
   document.getElementById("resaleModalSummary").innerHTML = `
     <h4>${event.name} - Ticket #${ticket.ticketId}</h4>
-    <p style="font-size: 0.85rem; color: var(--text-muted);">Face Value: ${event.priceETH} ETH • Cap: +${event.maxResaleMarkupPercent}%</p>
+    <p class="modal-summary-meta">Face Value: ${event.priceETH} ETH • Cap: +${event.maxResaleMarkupPercent}%</p>
   `;
   document.getElementById("resaleMaxCapText").innerText = `${maxAllowed} ETH`;
   document.getElementById("resalePriceInput").value = maxAllowed;
+  updateResalePreview();
   openModal("resaleModal");
 }
 
-function executeListResale() {
+function updateResalePreview() {
+  if (!currentSelectedTicketForResale) return;
+  const { event } = currentSelectedTicketForResale;
+  const price = parseFloat(document.getElementById("resalePriceInput").value);
+  const maxAllowed = event.priceETH * (1 + (event.maxResaleMarkupPercent || 10) / 100);
+  const royaltyEl = document.getElementById("resaleRoyaltyAmt");
+  const sellerEl = document.getElementById("resaleSellerAmt");
+  const statusEl = document.getElementById("resaleCapStatusBadge");
+  if (!royaltyEl || !sellerEl || !statusEl) return;
+
+  if (isNaN(price) || price <= 0) {
+    royaltyEl.innerText = "0.000 ETH";
+    sellerEl.innerText = "0.000 ETH";
+    statusEl.innerText = "Invalid Price";
+    statusEl.className = "qr-status-used";
+    return;
+  }
+
+  const royalty = price * 0.05;
+  const sellerNet = price - royalty;
+  royaltyEl.innerText = `${royalty.toFixed(4)} ETH`;
+  sellerEl.innerText = `${sellerNet.toFixed(4)} ETH`;
+
+  if (price > maxAllowed + 0.0001) {
+    statusEl.innerText = "Exceeds Cap";
+    statusEl.className = "qr-status-used";
+  } else {
+    statusEl.innerText = "Within Limit";
+    statusEl.className = "qr-status-valid";
+  }
+}
+
+async function executeListResale() {
   if (!currentSelectedTicketForResale || !currentUser) return;
   const { ticket, event } = currentSelectedTicketForResale;
-  const price = parseFloat(document.getElementById("resalePriceInput").value);
+  const priceStr = document.getElementById("resalePriceInput").value;
+  const price = parseFloat(priceStr);
   const maxAllowed = event.priceETH * (1 + (event.maxResaleMarkupPercent || 10) / 100);
 
   if (isNaN(price) || price <= 0) {
@@ -602,6 +1022,24 @@ function executeListResale() {
   if (price > maxAllowed + 0.0001) {
     showToast(`Anti-scalp violation: Price cannot exceed ${maxAllowed.toFixed(4)} ETH`, "error");
     return;
+  }
+
+  closeModal("resaleModal");
+
+  if (isWeb3Live && contract) {
+    try {
+      const priceWei = ethers.parseEther(priceStr.toString());
+      const tx = await contract.listTicketForResale(ticket.ticketId, priceWei);
+      showToast("Listing ticket on-chain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      showToast(`Ticket #${ticket.ticketId} listed on blockchain marketplace!`, "success");
+      switchFanTab("marketplace");
+      return;
+    } catch (err) {
+      showToast("Resale listing failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
   }
 
   ticket.isListed = true;
@@ -617,14 +1055,27 @@ function executeListResale() {
     originalPrice: event.priceETH
   });
 
-  closeModal("resaleModal");
   renderMyTickets();
   renderResaleMarket();
   showToast(`Ticket #${ticket.ticketId} listed on marketplace!`, "success");
   switchFanTab("marketplace");
 }
 
-function cancelResale(ticketId) {
+async function cancelResale(ticketId) {
+  if (isWeb3Live && contract) {
+    try {
+      const tx = await contract.cancelResaleListing(ticketId);
+      showToast("Cancelling listing on-chain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      showToast(`Resale listing #${ticketId} cancelled`, "info");
+      return;
+    } catch (err) {
+      showToast("Cancel failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
+  }
+
   const ticket = simulatedTickets.find(t => t.ticketId === ticketId);
   if (ticket) {
     ticket.isListed = false;
@@ -653,8 +1104,13 @@ function renderResaleMarket() {
   noPrompt.classList.add("hidden");
 
   simulatedResales.forEach(resale => {
-    const event = simulatedEvents.find(e => e.id === resale.eventId);
-    const markupPercent = Math.round(((resale.price - resale.originalPrice) / resale.originalPrice) * 100);
+    const event = simulatedEvents.find(e => e.id === resale.eventId) || {
+      name: "Concert Event",
+      venue: "Venue"
+    };
+    const markupPercent = resale.originalPrice > 0
+      ? Math.round(((resale.price - resale.originalPrice) / resale.originalPrice) * 100)
+      : 0;
 
     const card = document.createElement("div");
     card.className = "resale-card";
@@ -685,9 +1141,25 @@ function renderResaleMarket() {
   });
 }
 
-function buyResale(ticketId) {
+async function buyResale(ticketId) {
   const listing = simulatedResales.find(r => r.ticketId === ticketId);
   if (!listing) return;
+
+  if (isWeb3Live && contract) {
+    try {
+      const priceWei = ethers.parseEther(listing.price.toString());
+      const tx = await contract.buyResaleTicket(ticketId, { value: priceWei });
+      showToast("Purchasing resale ticket on-chain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      showToast("Resale pass purchased! 5% royalty sent to organizer.", "success");
+      switchFanTab("tickets");
+      return;
+    } catch (err) {
+      showToast("Resale purchase failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
+  }
 
   const ticket = simulatedTickets.find(t => t.ticketId === ticketId);
   if (ticket) {
@@ -710,14 +1182,15 @@ async function openDynamicQrModal(ticketId) {
   if (!ticket) return;
   activeQrTicket = ticket;
 
-  const event = simulatedEvents.find(e => e.id === ticket.eventId);
+  const event = simulatedEvents.find(e => e.id === ticket.eventId) || { name: "Concert Event" };
   document.getElementById("qrConcertName").innerText = event.name;
   document.getElementById("qrTicketId").innerText = `#${ticket.ticketId}`;
   document.getElementById("qrTier").innerText = ticket.tier;
 
   const statusBadge = document.getElementById("qrStatus");
   statusBadge.innerText = ticket.isRedeemed ? "USED / REDEEMED" : "VALID ENTRY";
-  statusBadge.style.color = ticket.isRedeemed ? "#f87171" : "#34d399";
+  statusBadge.classList.toggle("qr-status-used", ticket.isRedeemed);
+  statusBadge.classList.toggle("qr-status-valid", !ticket.isRedeemed);
 
   await refreshQrPass();
   openModal("qrModal");
@@ -754,7 +1227,7 @@ async function refreshQrPass() {
       text: payloadJson,
       width: 170,
       height: 170,
-      colorDark: "#0d1117",
+      colorDark: "#191A23",
       colorLight: "#ffffff",
       correctLevel: QRCode.CorrectLevel.M
     });
@@ -764,7 +1237,8 @@ async function refreshQrPass() {
   clearInterval(qrTimer);
   const countdownEl = document.getElementById("qrCountdown");
   countdownEl.innerText = `${secondsLeft}s`;
-  countdownEl.style.color = "#38bdf8";
+  countdownEl.classList.remove("qr-countdown-expired");
+  countdownEl.classList.add("qr-countdown-active");
 
   qrTimer = setInterval(() => {
     secondsLeft--;
@@ -772,16 +1246,31 @@ async function refreshQrPass() {
     if (secondsLeft <= 0) {
       clearInterval(qrTimer);
       countdownEl.innerText = "Expired";
-      countdownEl.style.color = "#ef4444";
+      countdownEl.classList.remove("qr-countdown-active");
+      countdownEl.classList.add("qr-countdown-expired");
     }
   }, 1000);
+}
+
+function copyQrPayload() {
+  const payload = document.getElementById("qrPayloadText").value;
+  if (!payload) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(payload).then(() => {
+      showToast("Signed QR payload copied! Paste into Gate Scanner within 60s.", "success");
+    });
+  } else {
+    document.getElementById("qrPayloadText").select();
+    document.execCommand("copy");
+    showToast("Signed QR payload copied!", "success");
+  }
 }
 
 // -------------------------------------------------------------
 // ORGANIZER PORTAL: GATE SCANNER & ESCROW MANAGEMENT
 // -------------------------------------------------------------
 
-function handleScanTicket() {
+async function handleScanTicket() {
   const input = document.getElementById("scanTicketInput").value.trim();
   const resultPanel = document.getElementById("gateValidationResult");
   resultPanel.classList.remove("hidden", "success", "error");
@@ -793,13 +1282,27 @@ function handleScanTicket() {
 
   let ticketId = null;
   let timestamp = null;
+  let signature = null;
 
-  try {
-    const parsed = JSON.parse(input);
-    ticketId = parsed.ticketId;
-    timestamp = parsed.timestamp;
-  } catch (e) {
-    ticketId = parseInt(input);
+  if (input.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(input);
+      if (parsed && typeof parsed === "object") {
+        ticketId = Number(parsed.ticketId);
+        timestamp = parsed.timestamp;
+        signature = parsed.signature;
+      }
+    } catch (e) {
+      ticketId = NaN;
+    }
+  } else {
+    ticketId = parseInt(input, 10);
+  }
+
+  if (!ticketId || Number.isNaN(ticketId)) {
+    resultPanel.classList.add("error");
+    resultPanel.innerHTML = `<strong>INVALID PASS INPUT</strong><p>Enter a valid Ticket ID number or signed QR JSON payload.</p>`;
+    return;
   }
 
   const ticket = simulatedTickets.find(t => t.ticketId === ticketId);
@@ -825,14 +1328,85 @@ function handleScanTicket() {
     }
   }
 
+  if (signature && !signature.startsWith("0xsimulated_")) {
+    try {
+      const msg = `BlockTicket: Gate Pass\nTicket ID: ${ticketId}\nTimestamp: ${timestamp}`;
+      const recovered = ethers.verifyMessage(msg, signature);
+      if (recovered.toLowerCase() !== ticket.owner.toLowerCase()) {
+        resultPanel.classList.add("error");
+        resultPanel.innerHTML = `<strong>DENIED: INVALID SIGNATURE</strong><p>Signer does not match on-chain owner.</p>`;
+        return;
+      }
+    } catch (err) {
+      resultPanel.classList.add("error");
+      resultPanel.innerHTML = `<strong>DENIED: MALFORMED SIGNATURE</strong><p>Could not verify wallet signature.</p>`;
+      return;
+    }
+  }
+
+  if (isWeb3Live && contract) {
+    try {
+      const tx = await contract.redeemTicket(ticket.ticketId);
+      showToast("Recording check-in on-chain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      resultPanel.classList.add("success");
+      resultPanel.innerHTML = `<strong>ACCESS GRANTED (ON-CHAIN VERIFIED)</strong><p>Ticket #${ticket.ticketId} redeemed on blockchain.</p>`;
+      showToast(`Ticket #${ticket.ticketId} admitted on-chain!`, "success");
+      return;
+    } catch (err) {
+      resultPanel.classList.add("error");
+      resultPanel.innerHTML = `<strong>ON-CHAIN CHECK-IN FAILED</strong><p>${err.reason || err.shortMessage || err.message}</p>`;
+      return;
+    }
+  }
+
   ticket.isRedeemed = true;
   resultPanel.classList.add("success");
-  resultPanel.innerHTML = `<strong>ACCESS GRANTED (SIGNATURE VERIFIED)</strong><p>Ticket #${ticket.ticketId} • Status updated on-chain to REDEEMED.</p>`;
+  resultPanel.innerHTML = `<strong>ACCESS GRANTED (SIGNATURE VERIFIED)</strong><p>Ticket #${ticket.ticketId} • Status updated to REDEEMED.</p>`;
   renderMyTickets();
   showToast(`Ticket #${ticket.ticketId} admitted successfully!`, "success");
 }
 
+function renderOrgKpis() {
+  const container = document.getElementById("orgKpiGrid");
+  if (!container) return;
+
+  const totalEvents = simulatedEvents.length;
+  const totalSold = simulatedEvents.reduce((sum, ev) => sum + (ev.sold || 0), 0);
+  const lockedEscrow = simulatedEvents
+    .filter(ev => !ev.escrowWithdrawn && ev.status !== "Cancelled")
+    .reduce((sum, ev) => sum + (ev.escrowBalanceETH || 0), 0);
+  const releasedEscrow = simulatedEvents
+    .filter(ev => ev.escrowWithdrawn)
+    .reduce((sum, ev) => sum + (ev.escrowBalanceETH || 0), 0);
+
+  container.innerHTML = `
+    <div class="kpi-card kpi-grey">
+      <span class="kpi-label">Concerts</span>
+      <strong class="kpi-value">${totalEvents}</strong>
+      <small class="kpi-sub">Active &amp; settled</small>
+    </div>
+    <div class="kpi-card kpi-lime">
+      <span class="kpi-label">Passes Issued</span>
+      <strong class="kpi-value">${totalSold}</strong>
+      <small class="kpi-sub">Verified gate passes</small>
+    </div>
+    <div class="kpi-card kpi-dark">
+      <span class="kpi-label">Locked Escrow</span>
+      <strong class="kpi-value">${lockedEscrow.toFixed(2)} ETH</strong>
+      <small class="kpi-sub">Held until completion</small>
+    </div>
+    <div class="kpi-card kpi-grey">
+      <span class="kpi-label">Released Payouts</span>
+      <strong class="kpi-value">${releasedEscrow.toFixed(2)} ETH</strong>
+      <small class="kpi-sub">Settled to organizers</small>
+    </div>
+  `;
+}
+
 function renderOrgEvents() {
+  renderOrgKpis();
   const container = document.getElementById("orgEventsGrid");
   if (!container) return;
   container.innerHTML = "";
@@ -840,6 +1414,7 @@ function renderOrgEvents() {
   simulatedEvents.forEach(event => {
     const isCompleted = event.status === "Completed";
     const isCancelled = event.status === "Cancelled";
+    const canWithdraw = isCompleted && !event.escrowWithdrawn && (event.escrowBalanceETH || 0) > 0;
 
     const card = document.createElement("div");
     card.className = "event-card";
@@ -853,7 +1428,7 @@ function renderOrgEvents() {
         <h3 class="event-title">${event.name}</h3>
         <p class="meta-row"><i class="fa-solid fa-location-dot"></i><span>${event.venue}</span></p>
         <p class="meta-row"><i class="fa-solid fa-calendar-days"></i><span>${event.date}</span></p>
-        
+
         <div class="org-escrow-box">
           <div class="org-escrow-row">
             <span>Escrow Balance:</span>
@@ -865,11 +1440,11 @@ function renderOrgEvents() {
           </div>
         </div>
 
-        <div style="display: flex; gap: 0.5rem; margin-top: auto;">
-          <button class="btn btn-primary btn-sm btn-block" ${isCompleted || isCancelled ? 'disabled' : ''} onclick="handleCompleteEvent(${event.id})">
-            ${isCompleted ? 'Escrow Released' : '<i class="fa-solid fa-check"></i> Complete & Payout'}
+        <div class="org-card-actions">
+          <button class="btn btn-primary btn-sm btn-block card-action-btn" ${(isCompleted && !canWithdraw) || isCancelled ? 'disabled' : ''} onclick="handleCompleteEvent(${event.id})">
+            ${canWithdraw ? '<i class="fa-solid fa-vault"></i> Withdraw Escrow' : isCompleted ? 'Escrow Released' : '<i class="fa-solid fa-check"></i> Complete & Payout'}
           </button>
-          <button class="btn btn-outline btn-sm btn-block" ${isCompleted || isCancelled ? 'disabled' : ''} onclick="handleCancelEvent(${event.id})">
+          <button class="btn btn-outline btn-sm btn-block card-secondary-btn" ${isCompleted || isCancelled ? 'disabled' : ''} onclick="handleCancelEvent(${event.id})">
             ${isCancelled ? 'Cancelled' : 'Cancel Event'}
           </button>
         </div>
@@ -885,55 +1460,98 @@ async function handleCompleteEvent(eventId) {
 
   if (isWeb3Live && contract) {
     try {
-      showToast("Completing event on the blockchain...", "info");
-      const completeTx = await contract.completeEvent(eventId);
-      await completeTx.wait();
-
-      showToast("Event completed. Withdrawing escrow to organizer wallet...", "info");
-      const payoutTx = await contract.withdrawEscrow(eventId);
-      await payoutTx.wait();
-
-      event.status = "Completed";
-      event.escrowBalanceETH = 0;
-      showToast("Payout successful. Escrow balance transferred to the organizer wallet.", "success");
-      renderOrgEvents();
+      if (event.status === "Active") {
+        const tx1 = await contract.completeEvent(eventId);
+        showToast("Marking event complete on-chain...", "info");
+        await tx1.wait();
+      }
+      if ((event.escrowBalanceETH || 0) > 0) {
+        const tx2 = await contract.withdrawEscrow(eventId);
+        showToast("Withdrawing escrow balance...", "info");
+        await tx2.wait();
+      }
+      await syncFromBlockchain();
+      showToast(`Escrow released to organizer wallet!`, "success");
+      return;
     } catch (err) {
-      showToast("Payout error: " + (err.reason || err.message), "error");
+      await syncFromBlockchain();
+      showToast("Escrow action failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
     }
-    return;
   }
 
-  const releasedAmount = event.escrowBalanceETH || 0;
   event.status = "Completed";
-  event.escrowBalanceETH = 0;
-  showToast(`Event completed! Escrow balance of ${releasedAmount} ETH released to organizer.`, "success");
+  event.escrowWithdrawn = true;
+  showToast(`Event completed! Escrow balance of ${event.escrowBalanceETH} ETH released to organizer.`, "success");
   renderOrgEvents();
 }
 
-function handleCancelEvent(eventId) {
+async function handleCancelEvent(eventId) {
   const event = simulatedEvents.find(e => e.id === eventId);
   if (!event) return;
+
+  if (isWeb3Live && contract) {
+    try {
+      const tx = await contract.cancelEvent(eventId);
+      showToast("Cancelling event on-chain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      showToast("Event cancelled. Fans can now claim refunds.", "info");
+      return;
+    } catch (err) {
+      showToast("Cancellation failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
+  }
+
   event.status = "Cancelled";
   showToast(`Event cancelled. Escrow opened for fan refunds.`, "info");
   renderOrgEvents();
 }
 
-function handleCreateEvent(e) {
+async function handleCreateEvent(e) {
   e.preventDefault();
   const name = document.getElementById("eventName").value;
   const venue = document.getElementById("eventVenue").value;
   const dateVal = document.getElementById("eventDate").value;
-  const price = parseFloat(document.getElementById("eventPrice").value);
+  const priceStr = document.getElementById("eventPrice").value;
+  const price = parseFloat(priceStr);
   const capacity = parseInt(document.getElementById("eventCapacity").value);
   const maxPerWallet = parseInt(document.getElementById("eventMaxPerWallet").value);
   const markup = parseInt(document.getElementById("eventResaleMarkup").value);
   const banner = document.getElementById("eventBanner").value;
 
+  if (isWeb3Live && contract) {
+    try {
+      const eventTs = Math.floor(new Date(dateVal).getTime() / 1000);
+      const tx = await contract.createEvent({
+        name,
+        venue,
+        imageURI: banner,
+        eventTimestamp: eventTs,
+        ticketPrice: ethers.parseEther(priceStr.toString()),
+        totalCapacity: capacity,
+        maxPerWallet: maxPerWallet,
+        maxResaleMarkupPercent: markup
+      });
+      showToast("Publishing event to blockchain...", "info");
+      await tx.wait();
+      await syncFromBlockchain();
+      e.target.reset();
+      showToast(`Concert "${name}" deployed on-chain!`, "success");
+      switchOrgTab("events");
+      return;
+    } catch (err) {
+      showToast("Create event failed: " + (err.reason || err.shortMessage || err.message), "error");
+      return;
+    }
+  }
+
   const newEvent = {
     id: simulatedEvents.length + 1,
     name,
     venue,
-    category: "rock",
+    category: inferEventCategory(name),
     imageURI: banner,
     date: new Date(dateVal).toLocaleDateString(),
     timestamp: new Date(dateVal).getTime(),
@@ -944,14 +1562,15 @@ function handleCreateEvent(e) {
     maxResaleMarkupPercent: markup,
     organizer: currentUser ? currentUser.walletAddress : "0xOrganizer",
     status: "Active",
-    escrowBalanceETH: 0
+    escrowBalanceETH: 0,
+    escrowWithdrawn: false
   };
 
   simulatedEvents.unshift(newEvent);
   renderEvents();
   renderOrgEvents();
   e.target.reset();
-  showToast(`Concert "${name}" published to blockchain!`, "success");
+  showToast(`Concert "${name}" published!`, "success");
   switchOrgTab("events");
 }
 
