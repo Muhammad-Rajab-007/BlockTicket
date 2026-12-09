@@ -356,18 +356,18 @@ input:focus {
   gap: 12px;
 }
 
-.metamask-nav-btn {
+.wallet-switch-btn {
   background-color: var(--soft-grey);
   border: 1px solid var(--near-black);
   color: var(--text-primary);
   white-space: nowrap;
 }
 
-.metamask-nav-btn:hover {
+.wallet-switch-btn:hover {
   background-color: var(--lime);
 }
 
-.metamask-nav-btn.connected {
+.wallet-switch-btn.connected {
   background-color: var(--lime);
   color: var(--text-primary);
   border-color: var(--near-black);
@@ -474,19 +474,19 @@ input:focus {
   border-color: var(--lime);
 }
 
-.org-metamask-btn {
+.org-wallet-btn {
   background-color: #202124;
   color: var(--white);
   border-color: #686868;
 }
 
-.org-metamask-btn:hover {
+.org-wallet-btn:hover {
   background-color: var(--lime);
   color: var(--near-black);
   border-color: var(--lime);
 }
 
-.org-metamask-btn.connected {
+.org-wallet-btn.connected {
   background-color: var(--lime);
   color: var(--near-black);
   border-color: var(--lime);
@@ -1674,21 +1674,9 @@ input:focus {
   font-size: 0.82rem;
 }
 
-.metamask-alert-info {
-  background-color: var(--soft-grey);
-  border-color: var(--near-black);
-}
-
 .text-highlight {
   font-weight: 700;
   text-decoration: underline;
-}
-
-.mm-mono {
-  font-family: monospace;
-  font-size: 0.78rem;
-  color: var(--text-primary);
-  word-break: break-all;
 }
 
 /* QR Modal */

@@ -1,7 +1,10 @@
 /**
  * BlockTicket - Dual Portal Logic (Fan vs Organizer/Gatekeeper)
- * Supports Hybrid Web2 (Email/Social simulation) and Live MetaMask Web3 (Hardhat / EVM).
+ * Supports Built-in Free Local Hardhat Wallets (127.0.0.1:8545) and Browser Simulation Mode.
+ * No MetaMask extension or real paid cryptocurrency required.
  */
+
+const LOCAL_RPC_URL = "http://127.0.0.1:8545";
 
 const CONTRACT_ABI = [
   "event EventCreated(uint256 indexed eventId, string name, address indexed organizer, uint256 ticketPrice, uint256 totalCapacity, uint256 maxResaleMarkupPercent)",
@@ -40,13 +43,13 @@ let signer = null;
 let contract = null;
 let contractAddress = null;
 let expectedChainId = 31337;
-let ethereumListenersBound = false;
+let activeFanAccountIndex = 2; // Hardhat #2 = Fan 1, #3 = Fan 2; #1 = Approved Organizer
 
 let qrTimer = null;
 let activeQrTicket = null;
 let activeCategoryFilter = "all";
 
-// Simulated fallback database (used when not connected via MetaMask)
+// Simulated fallback database (used when local Hardhat node is not running)
 let simulatedEvents = [
   {
     id: 1,
@@ -170,11 +173,6 @@ async function loadSavedContractAddress() {
   } catch (err) {
     // deployment.json absent when running purely in offline demo mode
   }
-
-  const guideAddrEl = document.getElementById("mmGuideContractAddr");
-  if (guideAddrEl) {
-    guideAddrEl.innerText = contractAddress || "Not deployed yet (run deploy.js)";
-  }
 }
 
 // -------------------------------------------------------------
@@ -194,153 +192,150 @@ function selectLoginRole(role) {
     orgBtn.classList.remove("active");
     pillText.innerHTML = `Signing in to: <strong>Fan / Attendee Portal</strong>`;
     submitBtn.innerHTML = `<i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In to Fan Portal`;
-    footerNote.innerHTML = `<i class="fa-solid fa-lock"></i> Fan Portal: Non-custodial ticket ownership with anti-scalp protection.`;
+    footerNote.innerHTML = `<i class="fa-solid fa-lock"></i> Free local test wallets — zero real money or external wallet extension needed.`;
   } else {
     orgBtn.classList.add("active");
     userBtn.classList.remove("active");
     pillText.innerHTML = `Signing in to: <strong>Organizer & Gatekeeper Portal</strong>`;
     submitBtn.innerHTML = `<i class="fa-solid fa-shield-halved"></i> Sign In to Organizer Portal`;
-    footerNote.innerHTML = `<i class="fa-solid fa-shield-halved"></i> Organizer Portal: Manage concert events, withdrawal of escrow, and live gate scanning.`;
+    footerNote.innerHTML = `<i class="fa-solid fa-shield-halved"></i> Organizer Portal: Manage events, escrow payouts, and live gate scanning.`;
   }
 }
 
 // -------------------------------------------------------------
-// METAMASK CONNECTION & HARDHAT NETWORK SWITCHING
+// FREE BUILT-IN LOCAL HARDHAT WALLET CONNECTION (NO METAMASK)
 // -------------------------------------------------------------
 
-async function ensureExpectedNetwork() {
-  if (!window.ethereum || !expectedChainId) return;
-
-  const targetChainHex = "0x" + expectedChainId.toString(16);
-  const currentChainHex = await window.ethereum.request({ method: "eth_chainId" });
-  if (currentChainHex && currentChainHex.toLowerCase() === targetChainHex.toLowerCase()) {
-    return;
-  }
-
+async function probeLocalHardhatRpc() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
   try {
-    await window.ethereum.request({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId: targetChainHex }]
+    const res = await fetch(LOCAL_RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+      signal: controller.signal
     });
-  } catch (switchErr) {
-    // 4902 = chain not added to MetaMask yet
-    if (switchErr.code === 4902 && expectedChainId === 31337) {
-      await window.ethereum.request({
-        method: "wallet_addEthereumChain",
-        params: [{
-          chainId: targetChainHex,
-          chainName: "BlockTicket Hardhat Localhost",
-          rpcUrls: ["http://127.0.0.1:8545"],
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }
-        }]
-      });
-    } else {
-      throw switchErr;
-    }
-  }
-}
-
-function bindEthereumListeners() {
-  if (!window.ethereum || ethereumListenersBound) return;
-  ethereumListenersBound = true;
-
-  window.ethereum.on("accountsChanged", async (accounts) => {
-    if (!accounts || accounts.length === 0) {
-      if (currentUser && currentUser.type === "web3") {
-        handleLogout();
-      }
-      return;
-    }
-    if (currentUser && currentUser.type === "web3") {
-      await setupMetaMaskSession(currentUser.role, false);
-      showToast(`MetaMask account switched to ${accounts[0].slice(0, 6)}...${accounts[0].slice(-4)}`, "info");
-    }
-  });
-
-  window.ethereum.on("chainChanged", async () => {
-    if (currentUser && currentUser.type === "web3") {
-      await setupMetaMaskSession(currentUser.role, false);
-    }
-  });
-}
-
-async function setupMetaMaskSession(role, promptAccounts = true) {
-  if (!window.ethereum) {
-    const urlEl = document.getElementById("mmGuideAppUrl");
-    if (urlEl) urlEl.innerText = window.location.origin;
-    openModal("metamaskGuideModal");
+    clearTimeout(timer);
+    return res.ok;
+  } catch (e) {
+    clearTimeout(timer);
     return false;
   }
+}
+
+async function tryConnectLocalHardhat(role, accountIndex = null) {
+  if (!contractAddress) return false;
+  const rpcAlive = await probeLocalHardhatRpc();
+  if (!rpcAlive) return false;
 
   try {
-    const method = promptAccounts ? "eth_requestAccounts" : "eth_accounts";
-    const accounts = await window.ethereum.request({ method });
-    if (!accounts || accounts.length === 0) {
+    const localProvider = new ethers.JsonRpcProvider(LOCAL_RPC_URL);
+    const code = await localProvider.getCode(contractAddress);
+    if (!code || code === "0x") {
       return false;
     }
 
-    if (promptAccounts) {
-      await ensureExpectedNetwork();
-    }
+    const idx = accountIndex !== null ? accountIndex : (role === "organizer" ? 1 : activeFanAccountIndex);
+    const localSigner = await localProvider.getSigner(idx);
+    const addr = await localSigner.getAddress();
+    const balWei = await localProvider.getBalance(addr);
 
-    provider = new ethers.BrowserProvider(window.ethereum);
-    signer = await provider.getSigner();
-    const addr = await signer.getAddress();
-    const balWei = await provider.getBalance(addr);
-    userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(4);
-
-    if (contractAddress) {
-      contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer);
-    }
-
+    provider = localProvider;
+    signer = localSigner;
+    userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(2);
+    contract = new ethers.Contract(contractAddress, CONTRACT_ABI, signer);
     isWeb3Live = true;
     userAddress = addr;
     selectedRole = role;
 
+    const fanLabel = idx === 3 ? "Fan Wallet #2" : "Fan Wallet #1";
     currentUser = {
-      type: "web3",
-      name: role === "organizer" ? "Organizer Wallet" : "MetaMask Fan",
-      email: `MetaMask (${userBalanceETH} ETH)`,
+      type: "local_node",
+      name: role === "organizer" ? "Organizer Node" : fanLabel,
+      email: `Free Testnet (${userBalanceETH} ETH)`,
       walletAddress: addr,
       signer: signer,
-      role: role
+      role: role,
+      accountIndex: idx
     };
 
-    bindEthereumListeners();
     saveSession(currentUser);
     routeToPortal(role);
     await syncFromBlockchain();
     return true;
   } catch (err) {
-    if (promptAccounts) {
-      showToast("MetaMask connection failed: " + (err.message || err), "error");
-    }
     return false;
   }
 }
 
-async function handleMetaMaskAuth() {
-  const ok = await setupMetaMaskSession(selectedRole, true);
-  if (ok) {
-    showToast(`Connected MetaMask as ${selectedRole.toUpperCase()}!`, "success");
+async function handleLocalWalletAuth() {
+  const connected = await tryConnectLocalHardhat(selectedRole);
+  if (connected) {
+    showToast(`Connected to free local Hardhat chain as ${currentUser.name}!`, "success");
+    return;
   }
+
+  // Fallback to free in-browser test wallet when Hardhat node is not running
+  isWeb3Live = false;
+  contract = null;
+  const idx = selectedRole === "organizer" ? 1 : activeFanAccountIndex;
+  const seed = selectedRole === "organizer" ? "sim_organizer_wallet" : `sim_fan_wallet_${idx}`;
+  const wallet = generateDeterministicWallet(seed);
+  const fanLabel = idx === 3 ? "Fan Wallet #2" : "Fan Wallet #1";
+
+  currentUser = {
+    type: "sim_wallet",
+    name: selectedRole === "organizer" ? "Organizer Demo" : fanLabel,
+    email: "Browser Simulation (Free Demo)",
+    walletAddress: wallet.address,
+    privateKey: wallet.privateKey,
+    signer: wallet.walletInstance,
+    role: selectedRole,
+    accountIndex: idx
+  };
+
+  userAddress = wallet.address;
+  saveSession(currentUser);
+  routeToPortal(selectedRole);
+  showToast(`Started in free Browser Simulation Mode as ${currentUser.name}.`, "info");
 }
 
-async function connectMetaMaskDirectly(role) {
-  const ok = await setupMetaMaskSession(role, true);
-  if (ok) {
-    showToast(`Switched to live MetaMask wallet (${userAddress.slice(0, 6)}...${userAddress.slice(-4)})`, "success");
+async function toggleFanDemoAccount() {
+  activeFanAccountIndex = activeFanAccountIndex === 2 ? 3 : 2;
+  const connected = await tryConnectLocalHardhat("user", activeFanAccountIndex);
+  if (connected) {
+    showToast(`Switched to ${currentUser.name} (${userBalanceETH} test ETH)`, "success");
+    return;
   }
+
+  // Fallback switch in Browser Simulation Mode
+  isWeb3Live = false;
+  contract = null;
+  const wallet = generateDeterministicWallet(`sim_fan_wallet_${activeFanAccountIndex}`);
+  const fanLabel = activeFanAccountIndex === 3 ? "Fan Wallet #2" : "Fan Wallet #1";
+  currentUser = {
+    type: "sim_wallet",
+    name: fanLabel,
+    email: "Browser Simulation (Free Demo)",
+    walletAddress: wallet.address,
+    privateKey: wallet.privateKey,
+    signer: wallet.walletInstance,
+    role: "user",
+    accountIndex: activeFanAccountIndex
+  };
+  userAddress = wallet.address;
+  saveSession(currentUser);
+  routeToPortal("user");
+  showToast(`Switched to ${fanLabel} (Browser Simulation).`, "info");
 }
 
-function copyAppUrl() {
-  const url = window.location.origin;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(url).then(() => {
-      showToast(`Copied ${url} to clipboard!`, "success");
-    });
+async function connectLocalNodeDirectly(role, accountIndex) {
+  const ok = await tryConnectLocalHardhat(role, accountIndex);
+  if (ok) {
+    showToast(`Connected to free local Hardhat chain (${userAddress.slice(0, 6)}...${userAddress.slice(-4)})`, "success");
   } else {
-    showToast(`Open ${url} in Chrome/Brave/Edge with MetaMask installed.`, "info");
+    showToast("Hardhat node not running on 127.0.0.1:8545. Running in Browser Simulation Mode.", "info");
   }
 }
 
@@ -424,13 +419,13 @@ async function syncFromBlockchain() {
 
     if (provider && userAddress) {
       const balWei = await provider.getBalance(userAddress);
-      userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(4);
-      if (currentUser && currentUser.type === "web3") {
-        currentUser.email = `MetaMask (${userBalanceETH} ETH)`;
+      userBalanceETH = Number(ethers.formatEther(balWei)).toFixed(2);
+      if (currentUser && currentUser.type === "local_node") {
+        currentUser.email = `Free Testnet (${userBalanceETH} ETH)`;
       }
     }
 
-    updateMetaMaskNavButtons();
+    updateWalletNavButtons();
     updateFanHeader();
     updateOrganizerHeader();
     renderEvents();
@@ -438,7 +433,7 @@ async function syncFromBlockchain() {
     renderResaleMarket();
     renderOrgEvents();
   } catch (err) {
-    console.warn("Could not read on-chain state (check MetaMask network matches Hardhat 31337):", err);
+    console.warn("Could not read on-chain state from local Hardhat node:", err);
   }
 }
 
@@ -450,7 +445,7 @@ function inferEventCategory(name) {
 }
 
 // -------------------------------------------------------------
-// AUTHENTICATION LOGIC (Web2 Simulation vs Web3 MetaMask)
+// AUTHENTICATION LOGIC (Web2 Simulation vs Free Local Hardhat Node)
 // -------------------------------------------------------------
 
 function generateDeterministicWallet(seedString) {
@@ -477,20 +472,40 @@ async function checkAuthOnStartup() {
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      if (parsed.type === "web3") {
-        const restored = await setupMetaMaskSession(parsed.role || "user", false);
+      if (parsed.type === "local_node") {
+        if (parsed.role === "user" && parsed.accountIndex) {
+          activeFanAccountIndex = parsed.accountIndex;
+        }
+        const restored = await tryConnectLocalHardhat(parsed.role || "user", parsed.accountIndex ?? null);
         if (restored) return;
-      } else if (parsed.email) {
-        const wallet = generateDeterministicWallet(parsed.email.toLowerCase() + "_RESTORED");
-        currentUser = {
-          ...parsed,
-          walletAddress: parsed.walletAddress || wallet.address,
-          signer: wallet.walletInstance,
-          role: parsed.role || "user"
-        };
-        userAddress = currentUser.walletAddress;
-        routeToPortal(currentUser.role);
-        return;
+      } else {
+        let simSeed = null;
+        if (parsed.type === "sim_wallet") {
+          if (parsed.role === "user" && parsed.accountIndex) {
+            activeFanAccountIndex = parsed.accountIndex;
+          }
+          simSeed = parsed.role === "organizer"
+            ? "sim_organizer_wallet"
+            : `sim_fan_wallet_${parsed.accountIndex || activeFanAccountIndex}`;
+        } else if (parsed.type === "social") {
+          const mockEmail = parsed.role === "organizer" ? "events.mgmt@livevenue.com" : "alex.fan@gmail.com";
+          simSeed = mockEmail + "_GOOGLE_TOKEN";
+        } else if (parsed.type === "email" && parsed.email) {
+          simSeed = parsed.email.toLowerCase() + "_RESTORED";
+        }
+
+        if (simSeed) {
+          const wallet = generateDeterministicWallet(simSeed);
+          currentUser = {
+            ...parsed,
+            walletAddress: wallet.address,
+            signer: wallet.walletInstance,
+            role: parsed.role || "user"
+          };
+          userAddress = currentUser.walletAddress;
+          routeToPortal(currentUser.role);
+          return;
+        }
       }
     } catch (e) {}
   }
@@ -506,7 +521,7 @@ function showLoginScreen() {
 
 function routeToPortal(role) {
   document.getElementById("loginScreen").classList.add("hidden");
-  updateMetaMaskNavButtons();
+  updateWalletNavButtons();
 
   if (role === "organizer") {
     document.getElementById("organizerPortalWrapper").classList.remove("hidden");
@@ -521,30 +536,33 @@ function routeToPortal(role) {
   }
 }
 
-function updateMetaMaskNavButtons() {
-  const fanBtn = document.getElementById("fanMetaMaskBtn");
-  const fanText = document.getElementById("fanMetaMaskBtnText");
-  const orgBtn = document.getElementById("orgMetaMaskBtn");
-  const orgText = document.getElementById("orgMetaMaskBtnText");
+function updateWalletNavButtons() {
+  const fanBtn = document.getElementById("fanLocalNodeBtn");
+  const fanText = document.getElementById("fanLocalNodeBtnText");
+  const orgBtn = document.getElementById("orgLocalNodeBtn");
+  const orgText = document.getElementById("orgLocalNodeBtnText");
 
   if (isWeb3Live && userAddress) {
-    const label = userBalanceETH !== null ? `MetaMask • ${userBalanceETH} ETH` : "MetaMask Live";
+    const fanNum = activeFanAccountIndex === 3 ? "#2" : "#1";
+    const fanLabel = userBalanceETH !== null ? `Local Chain • Fan ${fanNum} (${userBalanceETH} ETH)` : `Local Chain • Fan ${fanNum}`;
+    const orgLabel = userBalanceETH !== null ? `Local Chain • ${userBalanceETH} ETH` : "Local Chain Live";
     if (fanBtn && fanText) {
       fanBtn.classList.add("connected");
-      fanText.innerText = label;
+      fanText.innerText = fanLabel;
     }
     if (orgBtn && orgText) {
       orgBtn.classList.add("connected");
-      orgText.innerText = label;
+      orgText.innerText = orgLabel;
     }
   } else {
+    const fanNum = activeFanAccountIndex === 3 ? "#2" : "#1";
     if (fanBtn && fanText) {
       fanBtn.classList.remove("connected");
-      fanText.innerText = "Connect MetaMask";
+      fanText.innerText = `Switch Fan (${fanNum}) / Chain`;
     }
     if (orgBtn && orgText) {
       orgBtn.classList.remove("connected");
-      orgText.innerText = "Connect MetaMask";
+      orgText.innerText = "Connect Local Chain";
     }
   }
 }
@@ -607,7 +625,7 @@ function updateFanHeader() {
   document.getElementById("fanDisplayName").innerText = currentUser.name;
   document.getElementById("fanWalletAddr").innerText = `${currentUser.walletAddress.slice(0, 6)}...${currentUser.walletAddress.slice(-4)}`;
   document.getElementById("fanAvatar").innerText = currentUser.name.charAt(0).toUpperCase();
-  const modeTag = isWeb3Live ? "Live MetaMask Blockchain" : "Browser Simulation Mode";
+  const modeTag = isWeb3Live ? "Free Local Hardhat Chain" : "Browser Simulation Mode";
   document.getElementById("fanNoticeText").innerHTML = `${modeTag}: <strong>${currentUser.email}</strong> • Wallet: <code class="notice-wallet-code">${currentUser.walletAddress}</code>`;
 }
 
@@ -616,7 +634,7 @@ function updateOrganizerHeader() {
   document.getElementById("orgDisplayName").innerText = currentUser.name;
   document.getElementById("orgWalletAddr").innerText = `${currentUser.walletAddress.slice(0, 6)}...${currentUser.walletAddress.slice(-4)}`;
   document.getElementById("orgAvatar").innerText = "O";
-  const modeTag = isWeb3Live ? "Live MetaMask Blockchain" : "Browser Simulation Mode";
+  const modeTag = isWeb3Live ? "Free Local Hardhat Chain" : "Browser Simulation Mode";
   document.getElementById("orgNoticeText").innerHTML = `${modeTag}: <strong>${currentUser.email}</strong> • Gate Address: <code class="notice-wallet-code">${currentUser.walletAddress}</code>`;
 }
 
@@ -629,7 +647,8 @@ function handleLogout() {
   signer = null;
   contract = null;
   localStorage.removeItem("blockticket_user_session");
-  updateMetaMaskNavButtons();
+  updateWalletNavButtons();
+  selectLoginRole("user");
   showLoginScreen();
   showToast("You have been signed out.", "info");
 }
@@ -640,7 +659,8 @@ function saveSession(user) {
     name: user.name,
     email: user.email,
     walletAddress: user.walletAddress,
-    role: user.role
+    role: user.role,
+    accountIndex: user.accountIndex
   };
   localStorage.setItem("blockticket_user_session", JSON.stringify(session));
 }

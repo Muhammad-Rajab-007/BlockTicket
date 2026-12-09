@@ -1,8 +1,8 @@
 @echo off
-title ChainPass Web3 Local Server
+title BlockTicket Local Server
 cd /d "%~dp0"
 echo ========================================================
-echo   ChainPass: Anti-Scalping Concert Ticketing System
+echo   BlockTicket: Fair Anti-Scalping Concert Ticketing
 echo   Serving at: http://localhost:3000
 echo ========================================================
 echo.

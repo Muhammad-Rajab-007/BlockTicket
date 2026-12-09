@@ -140,15 +140,15 @@
         </form>
 
         <div class="auth-divider">
-          <span>OR WEB3 WALLET</span>
+          <span>OR INSTANT FREE LOCAL BLOCKCHAIN</span>
         </div>
 
-        <button class="btn btn-lime btn-block btn-web3" onclick="handleMetaMaskAuth()">
-          <i class="fa-solid fa-wallet"></i> Connect MetaMask Wallet
+        <button class="btn btn-lime btn-block btn-web3" onclick="handleLocalWalletAuth()">
+          <i class="fa-solid fa-wallet"></i> Continue with Free Test Wallet
         </button>
 
         <p class="gateway-footer-note" id="gatewayFooterNote">
-          <i class="fa-solid fa-lock"></i> Fan Portal: Non-custodial ticket ownership with anti-scalp protection.
+          <i class="fa-solid fa-lock"></i> Free local test wallets — zero real money or external wallet extension needed.
         </p>
       </div>
     </div>
@@ -181,8 +181,8 @@
         </nav>
 
         <div class="nav-actions">
-          <button class="btn btn-outline btn-sm metamask-nav-btn" id="fanMetaMaskBtn" onclick="connectMetaMaskDirectly('user')">
-            <i class="fa-solid fa-wallet"></i> <span id="fanMetaMaskBtnText">Connect MetaMask</span>
+          <button class="btn btn-outline btn-sm wallet-switch-btn" id="fanLocalNodeBtn" onclick="toggleFanDemoAccount()" title="Switch free local test account or connect local Hardhat chain">
+            <i class="fa-solid fa-cubes"></i> <span id="fanLocalNodeBtnText">Browser Sim Mode</span>
           </button>
           <div class="user-profile-badge">
             <div class="user-avatar" id="fanAvatar">U</div>
@@ -426,8 +426,8 @@
         </nav>
 
         <div class="nav-actions">
-          <button class="btn btn-outline btn-sm metamask-nav-btn org-metamask-btn" id="orgMetaMaskBtn" onclick="connectMetaMaskDirectly('organizer')">
-            <i class="fa-solid fa-wallet"></i> <span id="orgMetaMaskBtnText">Connect MetaMask</span>
+          <button class="btn btn-outline btn-sm wallet-switch-btn org-wallet-btn" id="orgLocalNodeBtn" onclick="connectLocalNodeDirectly('organizer', 1)">
+            <i class="fa-solid fa-cubes"></i> <span id="orgLocalNodeBtnText">Browser Sim Mode</span>
           </button>
           <div class="user-profile-badge organizer-profile-badge">
             <div class="user-avatar organizer-avatar" id="orgAvatar">O</div>
@@ -708,61 +708,6 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary btn-block" onclick="closeModal('qrModal')">Done</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MetaMask Connection Guide Modal -->
-  <div id="metamaskGuideModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3><i class="fa-solid fa-wallet"></i> Connect MetaMask Setup</h3>
-        <button class="modal-close-btn" onclick="closeModal('metamaskGuideModal')">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="anti-scalp-alert metamask-alert-info">
-          <i class="fa-solid fa-circle-info"></i>
-          <div>
-            <strong>MetaMask extension not detected in this browser tab</strong>
-            <p>To connect MetaMask, open this app in a browser where the MetaMask extension is installed (such as Chrome, Brave, or Edge).</p>
-          </div>
-        </div>
-
-        <div class="resale-details-box">
-          <div class="resale-detail-row">
-            <span class="detail-label">App URL</span>
-            <strong id="mmGuideAppUrl">http://localhost:3000</strong>
-          </div>
-          <div class="resale-detail-row">
-            <span class="detail-label">Network Name</span>
-            <strong>BlockTicket Hardhat Localhost</strong>
-          </div>
-          <div class="resale-detail-row">
-            <span class="detail-label">RPC URL</span>
-            <strong>http://127.0.0.1:8545</strong>
-          </div>
-          <div class="resale-detail-row">
-            <span class="detail-label">Chain ID / Symbol</span>
-            <strong>31337 / ETH</strong>
-          </div>
-          <div class="resale-detail-row">
-            <span class="detail-label">Contract Address</span>
-            <strong id="mmGuideContractAddr" class="mm-mono">Loading...</strong>
-          </div>
-        </div>
-
-        <p class="gateway-footer-note hint-compact">
-          Once you open <strong>http://localhost:3000</strong> in a browser with MetaMask and click <em>Connect MetaMask Wallet</em>, BlockTicket will automatically add and switch to the local Hardhat network (Chain ID 31337).
-        </p>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-outline" onclick="copyAppUrl()">
-          <i class="fa-solid fa-copy"></i> Copy URL
-        </button>
-        <a class="btn btn-outline" href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer">
-          <i class="fa-solid fa-download"></i> Get MetaMask
-        </a>
-        <button class="btn btn-lime" onclick="closeModal('metamaskGuideModal')">Got It</button>
       </div>
     </div>
   </div>

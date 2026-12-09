@@ -8,7 +8,7 @@ $listener.Prefixes.Add("http://127.0.0.1:$port/")
 try {
     $listener.Start()
     Write-Host "====================================================="
-    Write-Host " ChainPass Web3 Server running at: http://localhost:$port/"
+    Write-Host " BlockTicket Local Server running at: http://localhost:$port/"
     Write-Host " Serving files from: $frontendPath"
     Write-Host " Press Ctrl+C in terminal or close window to stop."
     Write-Host "====================================================="
