@@ -1,7 +1,7 @@
 # BlockTicket — Project Report
 
 **Course / Project:** Blockchain-Based Decentralized Concert Ticketing System  
-**Group Members:** `[Add All Group Member Names & Roll Numbers Here]`  
+**Group Members:** `Muhammad Rajab (039) , Shahryar Butt (009) , Muhammad Ajmal(140) , Syed Muhammad Mohsin Raza (004)`  
 **GitHub Repository:** https://github.com/FatimaRana77/BlockTicket *(Confirm repository name after creating it under `FatimaRana77`)*
 
 ---
@@ -39,7 +39,7 @@ Block Ticket/
 ├── frontend/
 │   ├── index.html                # Login Gateway, Fan Portal, Organizer & Gate Portal, Modals
 │   ├── styles.css                # High-contrast editorial agency theme (#FFFFFF, #F3F3F3, #191A23, #B5FF5C)
-│   ├── app.js                    # Dual-portal logic, free local Hardhat wallet sync & dynamic QR signing
+│   ├── app.js                    # Dual-portal logic, MetaMask + Hardhat sync, dynamic QR signing
 │   └── deployment.json           # Deployed contract address & chainId (31337)
 ├── scripts/
 │   └── deploy.js                 # Deploys ConcertTicket, approves organizer, seeds 3 events
@@ -48,8 +48,7 @@ Block Ticket/
 │   └── GateVerification.test.js  # Signed QR freshness & gate verification tests (4 tests)
 ├── hardhat.config.js             # Solidity 0.8.20 & network configuration
 ├── package.json                  # Project scripts and dependencies
-├── requirements.txt              # System and package requirements reference
-└── README.md                     # Objectives, features, dependencies, and setup instructions
+└── README.md                     # Feature status matrix and limitations
 ```
 
 ---
@@ -60,9 +59,9 @@ Block Ticket/
 | :--- | :---: | :--- |
 | Solidity Smart Contract (`ConcertTicket.sol`) | **Implemented** | Escrow, pull refunds, capped resale, 5% royalty, blocked direct transfer, `AccessControl`, `Pausable`, blacklist |
 | Automated Hardhat Tests | **Implemented** | 19 tests across `ConcertTicket.test.js` (15) & `GateVerification.test.js` (4) |
-| Local Hardhat Blockchain & Built-In Wallets | **Implemented** | Connects via `ethers.JsonRpcProvider("http://127.0.0.1:8545")` with pre-funded free test accounts (no MetaMask or paid ETH needed) |
+| MetaMask + Hardhat Localhost Integration | **Implemented** | Connects via `ethers.BrowserProvider`, auto-switches/adds Chain ID `31337`, executes on-chain calls |
 | Cryptographic Dynamic QR Verification | **Implemented** | Signs `ticketId + timestamp` and checks 60s window & on-chain ownership/redemption |
-| Email / Social Login & Offline Demo Mode | **Simulated** | Client-side deterministic wallet & in-memory data when the local Hardhat node is not running |
+| Email / Social Login & Offline Demo Mode | **Simulated** | Client-side deterministic wallet & in-memory data when MetaMask is not connected |
 | Decentralized KYC / Stadium Seat Maps | **Proposed** | Future production upgrades |
 
 ---
@@ -82,7 +81,7 @@ Block Ticket/
 
 ### Application Screenshots *(Insert your captured screenshots below before exporting to PDF/Word)*
 
-1. **Login Gateway (Fan vs. Organizer Role Selector + Free Test Wallet Option):**  
+1. **Login Gateway (Fan vs. Organizer Role Selector + MetaMask Option):**  
    `[Insert Screenshot 1: Login Gateway]`
 2. **Fan Portal — Discover Concerts & Buy Pass:**  
    `[Insert Screenshot 2: Fan Portal]`
