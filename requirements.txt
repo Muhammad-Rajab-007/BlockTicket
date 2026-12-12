@@ -1,60 +1,53 @@
-# ==============================================================================
-# BlockTicket — Project Requirements & Instructor Setup Guide
-# ==============================================================================
-# HOW TO INSTALL ALL DEPENDENCIES:
-#   Run:  npm install
-#
-# NOTE FOR INSTRUCTOR:
-#   BlockTicket is a Node.js / Solidity / Hardhat project (NOT Python).
-#   Do NOT run `pip install -r requirements.txt`.
-#   Running `npm install` in the project root reads `package.json` and
-#   `package-lock.json` to download ALL required contracts, tools, and test
-#   packages automatically into `node_modules/`.
-# ==============================================================================
+BLOCKTICKET PROJECT – SYSTEM REQUIREMENTS
 
-# --- 1. System Prerequisites (Required Before `npm install`) ---
-# - Node.js >= 18.x LTS (Node 20/22+ LTS recommended) & npm
-# - Git (to clone/pull from GitHub)
-# - Web Browser (Chrome, Edge, Firefox, or Safari)
+1. SOFTWARE REQUIREMENTS
 
-# --- 2. Quick Instructor Commands (Run in Project Root After Cloning) ---
-# Step 1 (Install all packages from package.json):
-#   npm install
-#
-# Step 2 (Compile contracts & run all 19 automated tests):
-#   npx hardhat compile
-#   npx hardhat test
-#
-# Step 3 (Run the web application):
-#   Windows:     run_server.bat   (or: powershell -ExecutionPolicy Bypass -File .\server.ps1)
-#   macOS/Linux: python3 -m http.server 3000 -d frontend   (or: npx --yes serve frontend -l 3000)
-#   Then open:   http://localhost:3000
-#
-# Step 4 (Optional — connect UI to real local Hardhat blockchain, $0 cost):
-#   Terminal 1:  npx hardhat node
-#   Terminal 2:  npx hardhat run scripts/deploy.js --network localhost
-#   (Then click "Continue with Free Test Wallet" in the UI; no MetaMask needed.)
+- Operating System: Windows 10/11, Linux, or macOS
+- Node.js: Version 18 or later
+- npm: Installed with Node.js
+- MetaMask Browser Extension (optional, for wallet connection)
+- Visual Studio Code (recommended)
+- Git (optional, for cloning the repository)
 
-# --- 3. Direct Packages Installed by `npm install` (from package.json) ---
-# - @openzeppelin/contracts@^5.6.1         (resolved: 5.6.1) — AccessControl, Pausable, ReentrancyGuard
-# - hardhat@^2.19.0                        (resolved: 2.30.0) — Local EVM chain, compiler & task runner
-# - @nomicfoundation/hardhat-toolbox@^4.0.0 (resolved: 4.0.0) — Official Hardhat testing & tooling bundle
+2. PROJECT TECHNOLOGIES
 
-# --- 4. Bundled Sub-Dependencies Also Installed by `npm install` ---
-# Automatically installed and version-locked inside `package-lock.json`:
-# - ethers                                 (6.17.0) — Contract deployment, calls & QR signatures
-# - chai                                   (4.5.0)  — Test assertions in test/*.js
-# - mocha                                  (^11.1.0) — Smart contract test runner
-# - @nomicfoundation/hardhat-ethers        (3.1.4)  — Hardhat + ethers v6 integration
-# - @nomicfoundation/hardhat-chai-matchers (2.1.2)  — Event & revert assertions
-# - @nomicfoundation/hardhat-network-helpers (1.1.2) — Local blockchain test helpers
-# - @nomicfoundation/hardhat-verify        (2.1.4)  — Contract verification plugin
-# - hardhat-gas-reporter                   (1.0.10) — Gas reporting plugin
-# - solc (0.8.20 in hardhat.config.js)              — Downloaded automatically on `npx hardhat compile`
+- Solidity: 0.8.20
+- Hardhat: Smart contract development environment
+- Ethers.js: Blockchain interaction
+- JavaScript: Frontend functionality
+- HTML5 and CSS3: User interface
 
-# --- 5. Frontend Libraries (Auto-Loaded via CDN in frontend/index.html) ---
-# No separate install required (requires internet access in browser):
-# - ethers.js      (6.9.0)
-# - qrcodejs       (1.0.0)
-# - Font Awesome   (6.5.1)
-# - Space Grotesk  (Google Fonts)
+3. INSTALLATION
+
+Navigate to the project directory and execute:
+
+```bash
+npm install
+```
+
+4. RUNNING THE PROJECT
+
+Start the local blockchain:
+
+```bash
+npx hardhat node
+```
+
+Deploy the smart contract in another terminal:
+
+```bash
+npx hardhat run scripts/deploy.js --network localhost
+```
+
+Start the frontend using VS Code Live Server or another local HTTP server.
+
+5. TESTING
+
+Run the smart contract test suite:
+
+```bash
+npx hardhat test
+```
+
+NOTE:
+This project does not require Python packages. The package.json and package-lock.json files contain the actual Node.js dependency information.

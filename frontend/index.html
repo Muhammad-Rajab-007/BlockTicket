@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,12 +16,9 @@
 <body>
   <div id="toastContainer" class="toast-container"></div>
 
-  <!-- ========================================================= -->
-  <!-- 1. LOGIN GATEWAY (Split Editorial Layout)                 -->
-  <!-- ========================================================= -->
+  <!-- 1. LOGIN GATEWAY -->
   <section id="loginScreen" class="login-gateway-section">
     <div class="login-split-container">
-      <!-- Left: Editorial Brand Showcase + Monochrome/Lime Line Art -->
       <div class="login-showcase">
         <div class="brand-logo brand-logo-static">
           <div class="logo-icon"><i class="fa-solid fa-ticket-simple"></i></div>
@@ -37,13 +35,10 @@
           Buy verified tickets held in smart-contract escrow, resell within organizer-approved caps, and verify admission with 60-second signed QR passes.
         </p>
 
-        <!-- Playful Black-and-White + Lime SVG Illustration -->
         <div class="illustration-frame login-illustration" aria-hidden="true">
           <svg viewBox="0 0 420 210" fill="none" xmlns="http://www.w3.org/2000/svg" class="agency-svg">
-            <!-- Orbital curves -->
             <ellipse cx="210" cy="105" rx="185" ry="62" transform="rotate(-11 210 105)" stroke="#191A23" stroke-width="1.5" stroke-dasharray="6 6"/>
             <ellipse cx="210" cy="105" rx="145" ry="42" transform="rotate(9 210 105)" stroke="#191A23" stroke-width="1.5"/>
-            <!-- Main Ticket Card -->
             <g transform="translate(105, 42)">
               <rect x="6" y="6" width="210" height="118" rx="18" fill="#191A23"/>
               <rect width="210" height="118" rx="18" fill="#FFFFFF" stroke="#191A23" stroke-width="2"/>
@@ -54,7 +49,6 @@
               <rect x="18" y="54" width="106" height="8" rx="4" fill="#191A23"/>
               <rect x="18" y="70" width="76" height="8" rx="4" fill="#DEDEDE"/>
               <rect x="18" y="88" width="54" height="12" rx="6" fill="#F3F3F3" stroke="#191A23" stroke-width="1.5"/>
-              <!-- Mini QR Block -->
               <rect x="160" y="26" width="34" height="34" rx="6" fill="#191A23"/>
               <rect x="166" y="32" width="10" height="10" rx="2" fill="#B5FF5C"/>
               <rect x="180" y="32" width="8" height="8" rx="1" fill="#FFFFFF"/>
@@ -63,7 +57,6 @@
               <circle cx="177" cy="86" r="14" fill="#B5FF5C" stroke="#191A23" stroke-width="1.5"/>
               <path d="M172 86L176 90L183 82" stroke="#191A23" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </g>
-            <!-- Playful 4-point stars & dots -->
             <path d="M54 46L59 59L72 64L59 69L54 82L49 69L36 64L49 59Z" fill="#B5FF5C" stroke="#191A23" stroke-width="1.75" stroke-linejoin="round"/>
             <path d="M366 126L370 136L380 140L370 144L366 154L362 144L352 140L362 136Z" fill="#191A23"/>
             <circle cx="358" cy="48" r="7" fill="#B5FF5C" stroke="#191A23" stroke-width="1.75"/>
@@ -79,14 +72,12 @@
         </div>
       </div>
 
-      <!-- Right: Crisp High-Contrast Login Card -->
       <div class="login-gateway-card">
         <div class="gateway-card-head">
           <h2>Sign in</h2>
           <p>Choose your portal and authentication method.</p>
         </div>
 
-        <!-- Role Selector Tabs -->
         <div class="role-selector-container">
           <button type="button" class="role-tab-btn active" id="roleBtnUser" onclick="selectLoginRole('user')">
             <i class="fa-solid fa-user"></i>
@@ -109,7 +100,6 @@
           <span id="rolePillText">Signing in to: <strong>Fan / Attendee Portal</strong></span>
         </div>
 
-        <!-- Social Logins -->
         <div class="gateway-social-actions">
           <button class="btn btn-social btn-google" onclick="handleSocialLogin('Google')">
             <i class="fa-brands fa-google"></i> Google
@@ -154,9 +144,7 @@
     </div>
   </section>
 
-  <!-- ========================================================= -->
-  <!-- 2. FAN PORTAL (Logged in as 'user')                       -->
-  <!-- ========================================================= -->
+  <!-- 2. FAN PORTAL -->
   <div id="fanPortalWrapper" class="main-app-wrapper hidden">
     <header class="navbar">
       <div class="nav-container">
@@ -204,7 +192,6 @@
     </div>
 
     <main class="main-container">
-      <!-- Split Hero Banner -->
       <section class="hero-banner">
         <div class="hero-grid">
           <div class="hero-content">
@@ -223,26 +210,21 @@
             </div>
           </div>
 
-          <!-- Playful Monochrome + Lime Hero Illustration -->
           <div class="hero-illustration" aria-hidden="true">
             <svg viewBox="0 0 360 250" fill="none" xmlns="http://www.w3.org/2000/svg" class="agency-svg">
               <circle cx="180" cy="125" r="98" stroke="#191A23" stroke-width="1.5" stroke-dasharray="5 5"/>
               <ellipse cx="180" cy="125" rx="146" ry="52" transform="rotate(-18 180 125)" stroke="#191A23" stroke-width="1.5"/>
-              <!-- Floating Megaphone / Stage Horn Motif -->
               <g transform="translate(88, 56)">
                 <rect x="6" y="6" width="176" height="126" rx="20" fill="#191A23"/>
                 <rect width="176" height="126" rx="20" fill="#FFFFFF" stroke="#191A23" stroke-width="2"/>
-                <!-- Ticket header inside graphic -->
                 <rect x="18" y="18" width="90" height="20" rx="6" fill="#B5FF5C" stroke="#191A23" stroke-width="1.5"/>
                 <circle cx="148" cy="28" r="10" fill="#191A23"/>
                 <path d="M144 28L147 31L153 25" stroke="#B5FF5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <!-- Graphic Bars -->
                 <rect x="18" y="54" width="140" height="10" rx="5" fill="#191A23"/>
                 <rect x="18" y="72" width="102" height="8" rx="4" fill="#DEDEDE"/>
                 <rect x="18" y="92" width="66" height="16" rx="6" fill="#F3F3F3" stroke="#191A23" stroke-width="1.5"/>
                 <rect x="122" y="88" width="36" height="22" rx="6" fill="#B5FF5C" stroke="#191A23" stroke-width="1.5"/>
               </g>
-              <!-- Stars & Orbits -->
               <path d="M52 54L57 68L71 73L57 78L52 92L47 78L33 73L47 68Z" fill="#B5FF5C" stroke="#191A23" stroke-width="1.75" stroke-linejoin="round"/>
               <path d="M306 164L310 174L320 178L310 182L306 192L302 182L292 178L302 174Z" fill="#191A23"/>
               <circle cx="310" cy="58" r="10" fill="#B5FF5C" stroke="#191A23" stroke-width="1.75"/>
@@ -274,7 +256,6 @@
         </div>
         <div class="events-grid" id="eventsGrid"></div>
 
-        <!-- Numbered Process Accordion (Signature Agency Pattern) -->
         <section class="process-section">
           <div class="section-header">
             <div class="section-title-group">
@@ -338,7 +319,6 @@
           </div>
         </section>
 
-        <!-- Near-Black Agency Callout Card -->
         <section class="callout-banner">
           <div class="callout-content">
             <h3>Hosting a live show or festival?</h3>
@@ -399,9 +379,7 @@
     </main>
   </div>
 
-  <!-- ========================================================= -->
-  <!-- 3. ORGANIZER & GATEKEEPER PORTAL (Logged in as organizer) -->
-  <!-- ========================================================= -->
+  <!-- 3. ORGANIZER & GATEKEEPER PORTAL -->
   <div id="organizerPortalWrapper" class="main-app-wrapper hidden">
     <header class="navbar organizer-navbar">
       <div class="nav-container">
@@ -449,7 +427,6 @@
     </div>
 
     <main class="main-container">
-      <!-- Organizer KPI Overview Strip -->
       <section class="org-kpi-grid" id="orgKpiGrid"></section>
 
       <!-- ORG TAB 1: Gate Scanner -->
@@ -483,7 +460,6 @@
               <div id="gateValidationResult" class="validation-result-panel hidden"></div>
             </div>
 
-            <!-- Monochrome + Lime QR Verification Illustration -->
             <div class="scanner-illustration" aria-hidden="true">
               <svg viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg" class="agency-svg">
                 <rect x="24" y="24" width="132" height="132" rx="22" fill="#FFFFFF" stroke="#191A23" stroke-width="2"/>
@@ -526,35 +502,42 @@
 
             <div class="form-row">
               <div class="form-group">
-                <label for="eventDate">Date &amp; Time</label>
+                <label for="eventDate">Event Start Date &amp; Time</label>
                 <input type="datetime-local" id="eventDate" required>
               </div>
+              <div class="form-group">
+                <label for="eventEndDate">Event End Date &amp; Time</label>
+                <input type="datetime-local" id="eventEndDate" required>
+              </div>
+            </div>
+
+            <div class="form-row">
               <div class="form-group">
                 <label for="eventPrice">Price (ETH)</label>
                 <input type="number" id="eventPrice" step="0.001" min="0.001" required placeholder="0.05">
               </div>
-            </div>
-
-            <div class="form-row">
               <div class="form-group">
                 <label for="eventCapacity">Capacity</label>
                 <input type="number" id="eventCapacity" min="1" required placeholder="500">
               </div>
+            </div>
+
+            <div class="form-row">
               <div class="form-group">
                 <label for="eventMaxPerWallet">Max Tickets / Wallet</label>
                 <input type="number" id="eventMaxPerWallet" min="1" max="10" required placeholder="4">
               </div>
-            </div>
-
-            <div class="form-row">
               <div class="form-group">
                 <label for="eventResaleMarkup">Max Allowed Resale Markup (%)</label>
                 <input type="number" id="eventResaleMarkup" min="0" max="50" required value="10" placeholder="10">
                 <small class="hint-text">Global admin ceiling is 50%</small>
               </div>
+            </div>
+
+            <div class="form-row">
               <div class="form-group">
                 <label for="eventBanner">Cover Image URL</label>
-                <input type="url" id="eventBanner" required placeholder="https://images.unsplash.com/...">
+                <input type="url" id="eventBanner" placeholder="Optional cover image URL">
               </div>
             </div>
 
@@ -622,7 +605,8 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="closeModal('buyModal')">Cancel</button>
-        <button class="btn btn-lime" id="confirmBuyBtn" onclick="executeBuyTicket()">
+        <button class="btn btn-lime" id="confirmBuyBtn"
+        onclick="executeBuyTicket()">
           <i class="fa-solid fa-lock"></i> Confirm Purchase
         </button>
       </div>

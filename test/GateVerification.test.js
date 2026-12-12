@@ -66,6 +66,7 @@ describe("BlockTicket - Stage D: Cryptographic QR Gate Verification", function (
       venue: "Metropolis Arena",
       imageURI: "",
       eventTimestamp: eventTimestamp,
+      eventEndTimestamp: eventTimestamp + 4 * 60 * 60,
       ticketPrice: ticketPrice,
       totalCapacity: 500,
       maxPerWallet: 4,
